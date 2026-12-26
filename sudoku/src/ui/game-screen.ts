@@ -28,6 +28,8 @@ export interface GameHandlers {
   cue(cue: Cue): void;
   next(): void;
   again(): void;
+  /** Показывает рекламу. Да — досмотрена, награда заслужена. */
+  watchAd(): Promise<boolean>;
 }
 
 /** Итог ждёт, пока соберётся циферблат. Касание пропускает ожидание. */
@@ -103,6 +105,7 @@ export class GameScreen {
     this.element.addEventListener('pointerdown', () => this.finale && this.showResult(), true);
     this.clockTimer = window.setInterval(() => this.tick(), 250);
     if (session.isFinished) this.showResult();
+    else if (session.status === 'stuck') this.offerChance();
     else this.showKeypad();
     this.render();
     this.showCaption();
@@ -152,7 +155,7 @@ export class GameScreen {
   }
 
   private tapCell(cell: number): void {
-    if (this.session.isFinished || this.session.isPaused) return;
+    if (this.session.status !== 'playing' || this.session.isPaused) return;
     const { view, game } = this;
     this.closeHint();
     view.selected = cell;
@@ -161,7 +164,7 @@ export class GameScreen {
   }
 
   private press(key: Key): void {
-    if (this.session.isFinished || this.session.isPaused) return;
+    if (this.session.status !== 'playing' || this.session.isPaused) return;
     const { view } = this;
     switch (key.type) {
       case 'hint':
@@ -186,7 +189,7 @@ export class GameScreen {
   }
 
   private lock(digit: number): void {
-    if (this.session.isFinished) return;
+    if (this.session.status !== 'playing') return;
     const { view } = this;
     view.locked = view.locked === digit ? null : digit;
     this.on.cue('lock');
@@ -228,6 +231,37 @@ export class GameScreen {
     }
     this.on.changed();
     if (session.isFinished) this.finish();
+    else if (session.status === 'stuck') this.offerChance();
+  }
+
+  /** Бесплатные ошибки кончились: ещё одна за рекламу или уровень заново. */
+  private offerChance(): void {
+    const { text: t, session, on } = this;
+    const message = session.game.extra === 0 ? t.fourthMistake : t.fifthMistake;
+    const watch = async () => {
+      if (!(await on.watchAd())) return;
+      session.forgive();
+      this.showKeypad();
+      this.render();
+      on.changed();
+    };
+    const panel = this.panel('stuck', message, h('button', { class: 'button quiet', onclick: on.again }, t.startOver), this.adButton(watch));
+    this.guard(panel);
+  }
+
+  private offerHint(): void {
+    const { text: t, session, on } = this;
+    const watch = async () => {
+      if (!(await on.watchAd())) return;
+      session.addHint();
+      on.changed();
+      this.openHint();
+    };
+    this.panel('advice', t.noHints, this.closeButton(), this.adButton(watch));
+  }
+
+  private adButton(watch: () => Promise<void>): HTMLElement {
+    return h('button', { class: 'button primary', onclick: () => void watch() }, icon('play'), this.text.watch);
   }
 
   /** Верная цифра: закончена ли с ней область или сама цифра. */
@@ -300,10 +334,14 @@ export class GameScreen {
     const result = h('section', { class: `result ${won ? 'won' : 'lost'}` }, heading, details, h('div', { class: 'pair' }, ...buttons));
     clear(this.dock);
     this.dock.append(result);
-    result.classList.add('guarded');
-    window.setTimeout(() => result.classList.remove('guarded'), GUARD_MS);
+    this.guard(result);
     heading.focus({ preventScroll: true });
     this.showCaption();
+  }
+
+  private guard(panel: HTMLElement): void {
+    panel.classList.add('guarded');
+    window.setTimeout(() => panel.classList.remove('guarded'), GUARD_MS);
   }
 
   // Совет в три шага: куда смотреть, почему, сделать ход.
@@ -312,8 +350,8 @@ export class GameScreen {
     const { game, text: t } = this;
     const wrong = game.values.findIndex((_, cell) => isWrong(game, cell));
     if (wrong >= 0) {
+      // Ошибка и так отмечена на поле, поэтому такой совет бесплатный.
       this.view.selected = wrong;
-      this.useHint();
       this.board.highlight([], [], wrong);
       this.advise(t.hintWrong, t.erase, () => this.act({ type: 'erase', cell: wrong }));
       return;
@@ -323,7 +361,11 @@ export class GameScreen {
       this.advise(t.hintNone, null, null);
       return;
     }
-    this.useHint();
+    if (!this.session.useHint()) {
+      this.offerHint();
+      return;
+    }
+    this.on.changed();
     this.view.selected = null;
     this.render();
     const inRow = step.unit[1] === step.unit[0]! + 1;
@@ -342,23 +384,22 @@ export class GameScreen {
     });
   }
 
-  private useHint(): void {
-    this.session.useHint();
-    this.on.changed();
+  private advise(message: string, action: string | null, run: (() => void) | null): void {
+    const go = action && run ? h('button', { class: 'button primary', onclick: () => run() }, action) : null;
+    this.panel('advice', message, this.closeButton(), go);
   }
 
-  private advise(message: string, action: string | null, run: (() => void) | null): void {
+  private closeButton(): HTMLElement {
+    return h('button', { class: 'button quiet', onclick: () => this.closeHint() }, this.text.close);
+  }
+
+  /** Сообщение и две кнопки на месте клавиш. */
+  private panel(kind: 'advice' | 'stuck', message: string, quiet: HTMLElement, main: HTMLElement | null): HTMLElement {
     clear(this.dock);
-    const go = action && run ? h('button', { class: 'button primary', onclick: () => run() }, action) : null;
-    this.dock.append(
-      h(
-        'section',
-        { class: 'advice' },
-        h('p', { role: 'status' }, message),
-        h('div', { class: 'pair' }, h('button', { class: 'button quiet', onclick: () => this.closeHint() }, this.text.close), go),
-      ),
-    );
-    go?.focus({ preventScroll: true });
+    const panel = h('section', { class: `message-panel ${kind}` }, h('p', { role: 'status' }, message), h('div', { class: 'pair' }, quiet, main));
+    this.dock.append(panel);
+    main?.focus({ preventScroll: true });
+    return panel;
   }
 
   private closeHint(): void {
@@ -378,7 +419,7 @@ export class GameScreen {
     const { view, game, session, text: t, settings } = this;
     const chosen = view.selected === null ? 0 : game.values[view.selected]!;
     this.board.render(game, { selected: view.selected, digit: view.locked ?? chosen, around: settings.highlight });
-    this.keypad.render(game, view.locked, view.notes);
+    this.keypad.render(game, view.locked, view.notes, session.hintsLeft);
     this.undo.disabled = !session.canUndo;
     clear(this.hearts);
     for (let i = 0; i < 3; i++) this.hearts.append(h('i', { class: i < session.hearts ? 'heart' : 'heart spent' }, icon('heart')));

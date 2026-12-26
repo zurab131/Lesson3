@@ -1,5 +1,6 @@
-import { HEARTS, type Before, type Game } from '../engine/game';
+import { HEARTS, MAX_EXTRA, type Before, type Game } from '../engine/game';
 import { allDigits, formatGrid, parseGrid } from '../engine/grid';
+import { FREE_HINTS } from './session';
 import { LEVEL_COUNT, levelGame } from '../levels';
 
 export const SAVE_VERSION = 1;
@@ -10,13 +11,15 @@ export interface SavedGame {
   /** Своя метка каждой партии. */
   id: string;
   hints: number;
+  hintExtra: number;
+  hintAt: string;
   /** Игрок попросил заполнить заметки. */
   filled: boolean;
   elapsedMs: number;
 }
 
 /** Решения в сохранении нет: его находит решатель. */
-export function serializeGame({ game, level, id, hints, filled, elapsedMs }: SavedGame): string {
+export function serializeGame({ game, level, id, hints, hintExtra, hintAt, filled, elapsedMs }: SavedGame): string {
   return JSON.stringify({
     v: SAVE_VERSION,
     mode: { kind: 'level', index: level },
@@ -27,7 +30,10 @@ export function serializeGame({ game, level, id, hints, filled, elapsedMs }: Sav
     notes: game.notes,
     history: game.history,
     mistakes: game.mistakes,
+    extra: game.extra,
     hints,
+    hintExtra,
+    hintAt,
     filled,
     elapsedMs,
   });
@@ -89,12 +95,17 @@ function validate(raw: unknown): SavedGame | null {
     solution[m[0]] !== m[1] &&
     !seen.has(m.join()) &&
     Boolean(seen.add(m.join()));
-  if (!s.mistakes.every(isMistake) || s.mistakes.length > HEARTS + 1) return null;
+  if (!s.mistakes.every(isMistake)) return null;
+  // Прощают только ту ошибку, на которой игра остановилась, поэтому числа связаны.
+  const { extra } = s;
+  const beyond = Math.max(0, s.mistakes.length - HEARTS);
+  if (!isCount(extra) || extra > MAX_EXTRA || (extra !== beyond && extra !== beyond - 1)) return null;
   // Каждая ошибка на поле должна быть и в списке ошибок.
   if (!values.every((value, cell) => value === 0 || value === solution[cell] || seen.has(`${cell},${value}`))) return null;
 
-  const { hints, filled, elapsedMs } = s;
-  if (!isCount(hints) || typeof filled !== 'boolean') return null;
+  const { hints, hintExtra, hintAt, filled, elapsedMs } = s;
+  if (!isCount(hints) || !isCount(hintExtra) || hints > FREE_HINTS + hintExtra) return null;
+  if (typeof hintAt !== 'string' || typeof filled !== 'boolean') return null;
   if (typeof elapsedMs !== 'number' || !Number.isFinite(elapsedMs) || elapsedMs < 0) return null;
   const game: Game = {
     ...fresh,
@@ -102,6 +113,7 @@ function validate(raw: unknown): SavedGame | null {
     notes,
     history: s.history as (readonly Before[])[],
     mistakes: s.mistakes as [number, number][],
+    extra,
   };
-  return { game, level, id: s.id, hints, filled, elapsedMs };
+  return { game, level, id: s.id, hints, hintExtra, hintAt, filled, elapsedMs };
 }

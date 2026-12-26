@@ -26,6 +26,9 @@ export class Keypad {
   readonly cancelGesture: () => void;
   private readonly digits: { key: HTMLElement; count: HTMLElement; check: Element }[] = [];
   private readonly notes: HTMLElement;
+  private readonly hint: HTMLElement;
+  private readonly hintCount = h('small', {});
+  private readonly hintAd = icon('play');
 
   constructor(size: number, private readonly text: Strings, on: KeypadHandlers) {
     this.element = h('div', { class: `keypad keys-${size}`, role: 'group', 'aria-label': text.keypad });
@@ -39,7 +42,9 @@ export class Keypad {
     const tool = (index: number, name: 'erase' | 'pencil' | 'bulb', label: string, extra = '') =>
       h('button', { type: 'button', class: `key tool ${extra}`, 'data-key': index }, icon(name), h('span', {}, label));
     this.notes = tool(NOTES, 'pencil', text.notes);
-    this.element.append(tool(ERASE, 'erase', text.erase), this.notes, tool(HINT, 'bulb', text.hint, 'hint-key'));
+    this.hint = tool(HINT, 'bulb', text.hint, 'hint-key');
+    this.hint.append(this.hintCount, this.hintAd);
+    this.element.append(tool(ERASE, 'erase', text.erase), this.notes, this.hint);
     this.cancelGesture = attachGestures(
       this.element,
       {
@@ -51,7 +56,7 @@ export class Keypad {
     );
   }
 
-  render(game: Game, locked: number | null, notes: boolean): void {
+  render(game: Game, locked: number | null, notes: boolean, hints: number): void {
     const t = this.text;
     this.digits.forEach(({ key, count, check }, i) => {
       const n = i + 1;
@@ -66,5 +71,8 @@ export class Keypad {
     });
     this.element.classList.toggle('noting', notes);
     this.notes.setAttribute('aria-pressed', String(notes));
+    this.hintCount.textContent = hints > 0 ? String(hints) : '';
+    this.hintAd.classList.toggle('shown', hints <= 0);
+    this.hint.setAttribute('aria-label', `${t.hint}, ${hints > 0 ? `${t.left} ${hints}` : t.forAd}`);
   }
 }

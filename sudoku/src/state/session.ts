@@ -1,6 +1,7 @@
 import {
   erase,
   fillNotes,
+  forgive,
   heartsLeft,
   place,
   statusOf,
@@ -9,6 +10,7 @@ import {
   type Game,
   type Status,
 } from '../engine/game';
+import { formatGrid } from '../engine/grid';
 import { levelGame } from '../levels';
 import type { SavedGame } from './save';
 
@@ -16,6 +18,9 @@ export type Action =
   | { type: 'place' | 'note'; cell: number; digit: number }
   | { type: 'erase'; cell: number }
   | { type: 'undo' | 'fill' };
+
+/** Бесплатные советы на уровень. Каждый следующий — за просмотр рекламы. */
+export const FREE_HINTS = 3;
 
 /** Монотонные часы, мс. */
 export type Clock = () => number;
@@ -31,18 +36,32 @@ export class Session {
     /** Отличает одну партию от другой, даже если уровень тот же. */
     readonly id: string,
     private hintCount: number,
+    /** Советы, полученные за рекламу. */
+    private hintExtra: number,
+    /** Поле, для которого показан последний совет. */
+    private hintAt: string,
     private filled: boolean,
     private accumulatedMs: number,
     private readonly clock: Clock,
   ) {}
 
   static start(level: number, id: string, clock: Clock): Session {
-    return new Session(levelGame(level), level, id, 0, false, 0, clock);
+    return new Session(levelGame(level), level, id, 0, 0, '', false, 0, clock);
   }
 
   /** Восстановленная партия всегда стоит на паузе. */
   static restore(saved: SavedGame, clock: Clock): Session {
-    const session = new Session(saved.game, saved.level, saved.id, saved.hints, saved.filled, saved.elapsedMs, clock);
+    const session = new Session(
+      saved.game,
+      saved.level,
+      saved.id,
+      saved.hints,
+      saved.hintExtra,
+      saved.hintAt,
+      saved.filled,
+      saved.elapsedMs,
+      clock,
+    );
     session.paused = true;
     return session;
   }
@@ -55,8 +74,8 @@ export class Session {
     return statusOf(this.current);
   }
 
-  get hints(): number {
-    return this.hintCount;
+  get hintsLeft(): number {
+    return FREE_HINTS + this.hintExtra - this.hintCount;
   }
 
   get hearts(): number {
@@ -77,7 +96,7 @@ export class Session {
   }
 
   get isFinished(): boolean {
-    return this.status !== 'playing';
+    return this.status === 'won' || this.status === 'lost';
   }
 
   /** Игрок что-то сделал, и партию есть смысл продолжать. */
@@ -109,8 +128,24 @@ export class Session {
     return true;
   }
 
-  useHint(): void {
+  /** Тратит совет. Тот же совет для того же поля можно открыть снова бесплатно. */
+  useHint(): boolean {
+    const now = formatGrid(this.current.values);
+    if (this.hintAt === now) return true;
+    if (this.hintsLeft <= 0) return false;
     this.hintCount++;
+    this.hintAt = now;
+    return true;
+  }
+
+  /** Награда за просмотр рекламы: ещё один совет. */
+  addHint(): void {
+    this.hintExtra++;
+  }
+
+  /** Награда за просмотр рекламы: ошибка прощена, игра идёт дальше. */
+  forgive(): void {
+    this.current = forgive(this.current);
     this.syncTimer();
   }
 
@@ -131,13 +166,15 @@ export class Session {
       level: this.level,
       id: this.id,
       hints: this.hintCount,
+      hintExtra: this.hintExtra,
+      hintAt: this.hintAt,
       filled: this.filled,
       elapsedMs: Math.round(this.elapsedMs),
     };
   }
 
   private syncTimer(): void {
-    const shouldRun = !this.paused && !this.isFinished;
+    const shouldRun = !this.paused && this.status === 'playing';
     if (shouldRun && this.runningSince === null) {
       this.runningSince = this.clock();
     } else if (!shouldRun && this.runningSince !== null) {

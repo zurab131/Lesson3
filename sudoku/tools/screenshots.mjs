@@ -39,13 +39,36 @@ async function phone(theme, locale, sharp = false) {
 }
 const go = (page) => page.locator('.advice .primary');
 const hint = (page) => page.locator('[data-key="12"]');
-/** Ходы по советам: так снимку не нужно знать решение. */
-async function moves(page, count) {
-  for (let i = 0; i < count; i++) {
-    if (await page.locator('.finishing, .result').count()) return;
-    await hint(page).tap();
-    await go(page).tap();
-    await go(page).tap();
+
+/** Читает цифры с экрана и решает поле перебором. */
+async function solution(page) {
+  const labels = await page.locator('.board .cell').evaluateAll((l) => l.map((e) => e.getAttribute('aria-label')));
+  const grid = labels.map((text) => Number(/: (\d)/.exec(text)?.[1] ?? 0));
+  const n = Math.sqrt(grid.length);
+  const [w, h] = { 4: [2, 2], 6: [3, 2], 9: [3, 3] }[n];
+  const box = (c) => Math.floor(Math.floor(c / n) / h) * n + Math.floor((c % n) / w);
+  const near = (a, b) => a % n === b % n || Math.floor(a / n) === Math.floor(b / n) || box(a) === box(b);
+  const walk = (cell) => {
+    while (grid[cell]) cell++;
+    if (cell >= grid.length) return true;
+    for (let digit = 1; digit <= n; digit++) {
+      if (grid.some((v, c) => v === digit && near(c, cell))) continue;
+      grid[cell] = digit;
+      if (walk(cell + 1)) return true;
+    }
+    grid[cell] = 0;
+    return false;
+  };
+  if (!walk(0)) throw new Error('поле с экрана не решается');
+  return grid;
+}
+async function moves(page, count, answer, pause = 0) {
+  const empty = await page.locator('.board .cell:not(.given):not(.own)').evaluateAll((l) => l.map((e) => Number(e.dataset.cell)));
+  for (const cell of empty.slice(0, count)) {
+    await page.locator(`[data-cell="${cell}"]`).tap();
+    await page.waitForTimeout(pause / 3);
+    await page.locator(`[data-key="${answer[cell]}"]`).tap();
+    await page.waitForTimeout(pause);
   }
 }
 
@@ -59,7 +82,8 @@ async function shots(theme, locale) {
   await page.locator('.menu .primary').tap();
   await shot('2-levels');
   await page.locator('.level.next').tap();
-  await moves(page, 9);
+  const answer = await solution(page);
+  await moves(page, 9, answer);
   await page.locator('[data-key="11"]').tap();
   const empty = await page.locator('.board .cell:not(.given):not(.own)').evaluateAll((l) => l.map((e) => e.dataset.cell));
   for (const [i, cell] of empty.slice(0, 3).entries()) {
@@ -73,13 +97,27 @@ async function shots(theme, locale) {
   await go(page).tap();
   await shot('4-hint');
   await go(page).tap();
+  if (locale === 'ru-RU') {
+    // Три совета уже были: дальше реклама.
+    for (let i = 0; i < 2; i++) {
+      await hint(page).tap();
+      await go(page).tap();
+      await go(page).tap();
+    }
+    await hint(page).tap();
+    await shot('8-hint-ad');
+    await go(page).tap();
+    await shot('9-ad');
+    await page.locator('.sheet .quiet').tap();
+    await page.locator('.advice .quiet').tap();
+  }
   await page.locator('.pause').tap();
   await shot('5-pause');
   await page.locator('.panel .button').nth(3).tap();
   await shot('6-settings');
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
-  await moves(page, 60);
+  await moves(page, 81, answer);
   await page.waitForSelector('.result');
   await page.waitForTimeout(1600);
   await shot('7-result');
@@ -99,17 +137,11 @@ async function video() {
     frames.push({ file, at: metadata.timestamp });
     cdp.send('Page.screencastFrameAck', { sessionId }).catch(() => undefined);
   });
-  await moves(page, 11);
+  const answer = await solution(page);
+  await moves(page, 8, answer);
   await page.waitForTimeout(1500);
   await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 92, maxWidth: 786, maxHeight: 1560 });
-  while (!(await page.locator('.finishing, .result').count())) {
-    await hint(page).tap();
-    await page.waitForTimeout(250);
-    await go(page).tap();
-    await page.waitForTimeout(450);
-    await go(page).tap();
-    await page.waitForTimeout(1100);
-  }
+  await moves(page, 81, answer, 900);
   await page.waitForTimeout(3200);
   await cdp.send('Page.stopScreencast');
   const list = frames.map(({ file, at }, i) => `file '${file}'\nduration ${Math.max(0.01, (frames[i + 1]?.at ?? at + 0.5) - at).toFixed(4)}`);

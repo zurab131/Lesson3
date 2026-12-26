@@ -48,9 +48,11 @@ describe('сохранение', () => {
     expect(won.status).toBe('won');
     expect(round(won)).toEqual(won.snapshot());
     const lost = Session.start(25, 'id', () => 0);
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 6; i++) {
       const cell = blank(25, i);
       lost.dispatch({ type: 'place', cell, digit: (lost.game.solution[cell]! % 9) + 1 });
+      expect(round(lost)).toEqual(lost.snapshot());
+      lost.forgive();
     }
     expect(lost.status).toBe('lost');
     expect(round(lost)).toEqual(lost.snapshot());
@@ -73,7 +75,7 @@ describe('сохранение', () => {
       { values: put(cell, wrong) }, { notes: [] }, { notes: (good.notes as number[]).map(() => 1) },
       { history: [[[given, 0, 0]]] }, { history: [[]] }, { history: [[[cell, 10, 0]]] }, { history: 'x' },
       { mistakes: [[cell, session.game.solution[cell]]] }, { mistakes: [[cell, Number(wrong)], [cell, Number(wrong)]] },
-      { hints: -1 }, { filled: 1 }, { elapsedMs: -5 }, { elapsedMs: null },
+      { hints: -1 }, { hints: 4 }, { hintExtra: -1 }, { hintAt: 5 }, { extra: 1 }, { extra: undefined }, { filled: 1 }, { elapsedMs: -5 }, { elapsedMs: null },
     ];
     for (const change of bad) expect(parseGame(JSON.stringify({ ...good, ...change })), JSON.stringify(change)).toBeNull();
     for (const junk of ['', '{', 'null', '[]', '5', '"x"']) expect(parseGame(junk)).toBeNull();
@@ -132,6 +134,37 @@ describe('партия', () => {
     erred.dispatch({ type: 'place', cell, digit: (erred.game.solution[cell]! % 9) + 1 });
     erred.dispatch({ type: 'undo' });
     expect(erred.isClean).toBe(false);
+  });
+
+  it('три совета бесплатны, дальше каждый за рекламу; повтор того же совета не тратится', () => {
+    const session = Session.start(20, 'id', () => 0);
+    const step = (i: number) => session.dispatch({ type: 'place', cell: blank(20, i), digit: session.game.solution[blank(20, i)]! });
+    for (let i = 0; i < 3; i++) {
+      expect(session.useHint()).toBe(true);
+      expect(session.useHint()).toBe(true);
+      expect(session.hintsLeft).toBe(2 - i);
+      step(i);
+    }
+    for (let i = 3; i < 7; i++) {
+      expect(session.useHint()).toBe(false);
+      session.addHint();
+      expect(round(session)).toEqual(session.snapshot());
+      expect(session.useHint()).toBe(true);
+      step(i);
+    }
+    expect(round(session)).toEqual(session.snapshot());
+  });
+
+  it('пока игрок решает о четвёртой ошибке, время стоит', () => {
+    const { clock, pass } = fakeClock();
+    const session = Session.start(20, 'id', clock);
+    session.resume();
+    for (let i = 0; i < 4; i++) session.dispatch({ type: 'place', cell: blank(20, i), digit: (session.game.solution[blank(20, i)]! % 9) + 1 });
+    pass(1000);
+    expect([session.status, session.isInProgress, session.elapsedMs]).toEqual(['stuck', true, 0]);
+    session.forgive();
+    pass(1000);
+    expect([session.status, session.elapsedMs]).toEqual(['playing', 1000]);
   });
 
   it('нетронутая партия начатой не считается', () => {

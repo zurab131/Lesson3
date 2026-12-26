@@ -23,6 +23,8 @@ export interface AppPlatform {
 }
 
 type Toggle = 'sound' | 'vibration' | 'showTimer' | 'highlight' | 'reduceMotion';
+/** Сколько секунд длится пробная реклама. */
+const AD_SECONDS = 5;
 type Screen = 'home' | 'levels' | 'game';
 
 export class SudokuApp {
@@ -227,6 +229,7 @@ export class SudokuApp {
       cue: (cue) => this.cue(cue),
       next: () => (level + 1 < LEVEL_COUNT ? this.startLevel(level + 1) : this.showLevels()),
       again: () => this.startLevel(level),
+      watchAd: () => this.watchAd(),
     });
     this.show('game', screen.element);
     this.gameScreen = screen;
@@ -241,6 +244,43 @@ export class SudokuApp {
       this.writer.write('progress', JSON.stringify(this.progress));
     }
     this.saveGame();
+  }
+
+  /**
+   * Пробная реклама: настоящая появится, когда владелец выберет рекламную сеть.
+   * Её показ заменит только эту функцию; ответ «да» означает, что ролик досмотрен.
+   */
+  private watchAd(): Promise<boolean> {
+    const { session, gameScreen, text: t } = this;
+    session?.pause();
+    gameScreen?.cover(true);
+    return new Promise((resolve) => {
+      let left = AD_SECONDS;
+      const count = h('p', { class: 'ad-count', role: 'timer' }, String(left));
+      const reward = h('button', { class: 'button primary', disabled: true, onclick: () => end(true) }, t.adReward);
+      const timer = window.setInterval(() => {
+        if (document.visibilityState === 'hidden') return;
+        left--;
+        count.textContent = left > 0 ? String(left) : '✓';
+        if (left > 0) return;
+        window.clearInterval(timer);
+        reward.disabled = false;
+      }, 1000);
+      const end = (watched: boolean) => {
+        window.clearInterval(timer);
+        this.dismissSheet();
+        gameScreen?.cover(false);
+        session?.resume();
+        resolve(watched);
+      };
+      this.openSheet(
+        t.adTitle,
+        () => end(false),
+        h('p', { class: 'hint' }, t.adHint),
+        count,
+        h('div', { class: 'menu' }, reward, h('button', { class: 'button quiet', onclick: () => end(false) }, t.adSkip)),
+      );
+    });
   }
 
   private leaveGame(): void {
@@ -304,7 +344,7 @@ export class SudokuApp {
         'div',
         { class: 'menu' },
         button(t.continue, () => this.closePause(), 'primary'),
-        button(t.fillNotes, () => this.confirm(t.fillAsk, t.fillHint, t.fillYes, () => this.fillNotes(), () => this.openPause())),
+        session.status === 'stuck' ? null : button(t.fillNotes, () => this.confirm(t.fillAsk, t.fillHint, t.fillYes, () => this.fillNotes(), () => this.openPause())),
         button(t.restart, () =>
           this.confirm(t.restartAsk, t.otherHint, t.yes, () => this.startLevel(session.level), () => this.openPause()),
         ),

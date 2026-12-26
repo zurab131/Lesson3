@@ -5,6 +5,7 @@ import {
   digitsLeft,
   erase,
   fillNotes,
+  forgive,
   heartsLeft,
   isWrong,
   place,
@@ -87,14 +88,23 @@ describe('сердечки', () => {
     expect(heartsLeft(game)).toBe(1);
   });
 
-  it('три ошибки можно исправить, четвёртая заканчивает игру', () => {
+  it('три ошибки бесплатны, четвёртую и пятую надо простить, шестая заканчивает игру', () => {
     let game = levelGame(20);
-    blanks(game).slice(0, 4).forEach((cell, i) => {
-      expect(statusOf(game)).toBe('playing');
+    const seen = blanks(game).slice(0, 6).map((cell, i) => {
+      expect(forgive(game)).toBe(game);
       game = place(game, cell, wrongFor(game, cell));
       expect(heartsLeft(game)).toBe(Math.max(0, 2 - i));
+      const status = statusOf(game);
+      if (status === 'stuck') {
+        // Пока игрок решает, поле не меняется.
+        expect(undo(erase(place(game, cell, game.solution[cell]!), cell))).toBe(game);
+        game = forgive(game);
+        expect(statusOf(game)).toBe('playing');
+      }
+      return status;
     });
-    expect(statusOf(game)).toBe('lost');
+    expect(seen).toEqual(['playing', 'playing', 'playing', 'stuck', 'stuck', 'lost']);
+    expect(forgive(game)).toBe(game);
   });
 
   it('заметки ошибкой не считаются', () => {

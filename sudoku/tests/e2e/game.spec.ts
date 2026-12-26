@@ -177,9 +177,37 @@ test('ошибка: волнистая черта и одно сердечко, 
   await expect(page.locator('.heart.spent')).toHaveCount(2);
 });
 
-test('четвёртая ошибка заканчивает игру, то же поле начинается заново', async ({ page }) => {
+const reward = (page: Page) => page.getByRole('dialog', { name: 'Здесь будет реклама' }).getByRole('button', { name: 'Готово' });
+async function watchAd(page: Page) {
+  await page.waitForTimeout(450);
+  await button(page, 'Смотреть').tap();
+  await expect(reward(page)).toBeDisabled();
+  await expect(reward(page)).toBeEnabled({ timeout: 8000 });
+  await reward(page).tap();
+}
+
+test('четвёртая и пятая ошибки прощаются за рекламу, шестая заканчивает игру', async ({ page }) => {
+  test.setTimeout(60_000);
   await open(page, 20);
-  for (const c of blanks(20).slice(0, 4)) await place(page, c, wrong(20, c));
+  const list = blanks(20);
+  for (const c of list.slice(0, 4)) await place(page, c, wrong(20, c));
+  await expect(page.locator('.stuck')).toContainText('Четвёртая ошибка');
+  // Поле не слушается, пока выбор не сделан; недосмотренная реклама ничего не даёт.
+  await cell(page, list[5]!).tap();
+  await expect(page.locator('.stuck')).toBeVisible();
+  await page.waitForTimeout(450);
+  await button(page, 'Смотреть').tap();
+  await button(page, 'Не смотреть').tap();
+  await expect(page.locator('.stuck')).toBeVisible();
+  // Выбор переживает перезапуск игры.
+  await page.reload();
+  await button(page, 'Продолжить Уровень 21').tap();
+  await expect(page.locator('.stuck')).toContainText('Четвёртая ошибка');
+  await watchAd(page);
+  await place(page, list[4]!, wrong(20, list[4]!));
+  await expect(page.locator('.stuck')).toContainText('Пятая ошибка');
+  await watchAd(page);
+  await place(page, list[5]!, wrong(20, list[5]!));
   await expect(page.getByRole('heading', { name: 'Игра окончена' })).toBeVisible();
   expect(await saved(page, 'game')).toBeNull();
   await page.waitForTimeout(450);
@@ -189,14 +217,39 @@ test('четвёртая ошибка заканчивает игру, то же
   await expect(page.locator('.board .given')).toHaveCount(levelGame(20).givens.filter(Boolean).length);
 });
 
-test('уровень целиком проходится по советам, звезды нет', async ({ page }) => {
+test('после четвёртой ошибки можно начать заново без рекламы', async ({ page }) => {
+  await open(page, 20);
+  for (const c of blanks(20).slice(0, 4)) await place(page, c, wrong(20, c));
+  await page.waitForTimeout(450);
+  await button(page, 'Заново').tap();
+  await expect(page.locator('.heart.spent')).toHaveCount(0);
+  await expect(page.locator('.board .own')).toHaveCount(0);
+});
+
+test('три совета бесплатны, четвёртый и пятый за рекламу, звезды нет', async ({ page }) => {
+  test.setTimeout(60_000);
   await open(page, 9, { reduceMotion: true });
-  for (let i = 0; i < blanks(9).length; i++) {
-    await key(page, HINT).tap();
+  const useful = async () => {
     await page.locator('.advice .primary').tap();
     await expect(page.locator('.cell.target')).toHaveCount(1);
     await page.locator('.advice .primary').tap();
+  };
+  for (const left of ['осталось 3', 'осталось 2', 'осталось 1']) {
+    await expect(key(page, HINT)).toHaveAttribute('aria-label', `Совет, ${left}`);
+    await key(page, HINT).tap();
+    // Закрытый и открытый снова совет тратится один раз.
+    await button(page, 'Закрыть').tap();
+    await key(page, HINT).tap();
+    await useful();
   }
+  for (let i = 0; i < 2; i++) {
+    await expect(key(page, HINT)).toHaveAttribute('aria-label', 'Совет, за просмотр рекламы');
+    await key(page, HINT).tap();
+    await expect(page.locator('.advice')).toContainText('за просмотр рекламы');
+    await watchAd(page);
+    await useful();
+  }
+  for (const c of blanks(9)) if (await cell(page, c).locator('.digit').count() === 0) await place(page, c, right(9, c));
   await expect(page.getByRole('heading', { name: 'Уровень пройден!' })).toBeVisible();
   await expect(page.locator('.result')).toContainText('с помощью');
   expect((await saved(page, 'progress'))[9].clean).toBe(false);
@@ -401,6 +454,12 @@ test('на английских экранах нет русского', async (
   await key(page, HINT).tap();
   await clean();
   await page.locator('.advice .quiet').tap();
+  for (const c of blanks(20).slice(1, 4)) await place(page, c, wrong(20, c));
+  await clean();
+  await page.waitForTimeout(450);
+  await button(page, 'Watch').tap();
+  await clean();
+  await button(page, 'Don’t watch').tap();
   await button(page, 'Pause').tap();
   await clean();
   await button(page, 'Settings').tap();
@@ -497,6 +556,15 @@ for (const [width, height] of SIZES) {
           await key(page, HINT).tap();
           await page.waitForTimeout(200);
           await fits(page, false);
+          await page.locator('.advice .quiet').tap();
+          for (const c of blanks(16).slice(1, 4)) await place(page, c, wrong(16, c));
+          await expect(page.locator('.stuck')).toBeVisible();
+          await page.waitForTimeout(450);
+          await fits(page, false);
+          await button(page, 'Смотреть').tap();
+          await page.waitForTimeout(200);
+          await fits(page, true);
+          await button(page, 'Не смотреть').tap();
           // Низ экрана одной высоты: поле не прыгает.
           expect((await page.locator('.board').boundingBox())!.y).toBeCloseTo(board.y, 0);
           if (width === 360 && zoom === 1) expect((await cell(page, 0).boundingBox())!.width).toBeGreaterThanOrEqual(39);

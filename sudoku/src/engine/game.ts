@@ -1,9 +1,12 @@
 import { bit, shapeOf, type Shape } from './grid';
 import { candidates, findSolutions } from './solver';
 
-export type Status = 'playing' | 'won' | 'lost';
-/** Три ошибки можно исправить, четвёртая заканчивает игру. */
+/** `stuck` — бесплатные ошибки кончились, игрок решает: ещё одна возможность или заново. */
+export type Status = 'playing' | 'stuck' | 'won' | 'lost';
+/** Три ошибки можно исправить бесплатно. */
 export const HEARTS = 3;
+/** Ещё две, четвёртую и пятую, прощает просмотр рекламы. Шестая заканчивает игру. */
+export const MAX_EXTRA = 2;
 
 /** Какой была клетка до хода. */
 export type Before = readonly [cell: number, value: number, notes: number];
@@ -19,6 +22,8 @@ export interface Game {
   readonly history: readonly Step[];
   /** Сделанные ошибки: клетка и цифра. Одна и та же считается один раз. */
   readonly mistakes: readonly (readonly [cell: number, digit: number])[];
+  /** Сколько ошибок сверх трёх уже прощено. */
+  readonly extra: number;
 }
 
 export function newGame(givens: readonly number[]): Game {
@@ -32,13 +37,15 @@ export function newGame(givens: readonly number[]): Game {
     notes: givens.map(() => 0),
     history: [],
     mistakes: [],
+    extra: 0,
   };
 }
 
 export const heartsLeft = (game: Game): number => Math.max(0, HEARTS - game.mistakes.length);
 
 export function statusOf(game: Game): Status {
-  if (game.mistakes.length > HEARTS) return 'lost';
+  if (game.mistakes.length > HEARTS + MAX_EXTRA) return 'lost';
+  if (game.mistakes.length > HEARTS + game.extra) return 'stuck';
   return game.values.every((value, cell) => value === game.solution[cell]) ? 'won' : 'playing';
 }
 
@@ -79,6 +86,9 @@ export function place(game: Game, cell: number, digit: number): Game {
   if (right || game.mistakes.some(([c, d]) => c === cell && d === digit)) return next;
   return { ...next, mistakes: [...game.mistakes, [cell, digit]] };
 }
+
+/** Прощает ошибку, на которой игра остановилась. */
+export const forgive = (game: Game): Game => (statusOf(game) === 'stuck' ? { ...game, extra: game.extra + 1 } : game);
 
 /** Ставит или убирает заметку в пустой клетке. */
 export function toggleNote(game: Game, cell: number, digit: number): Game {
