@@ -66,28 +66,45 @@ async function solve(page: Page, level: number, leave = 0) {
 }
 
 let problems: string[] = [];
-test.beforeEach(({ page }) => {
+test.beforeEach(async ({ page }, info) => {
   problems = [];
+  // Заставку проверяют свои тесты, остальные её не ждут.
+  if (!info.title.startsWith('заставка')) {
+    await page.addInitScript(() => {
+      const real = window.setTimeout;
+      window.setTimeout = ((run: () => void, ms?: number) => real(run, ms === 2000 ? 0 : ms)) as typeof window.setTimeout;
+    });
+  }
   page.on('pageerror', (e) => problems.push(e.message));
   page.on('console', (m) => ['error', 'warning'].includes(m.type()) && problems.push(m.text()));
   page.on('request', (r) => !r.url().startsWith('http://localhost:4173/') && problems.push(r.url()));
 });
 test.afterEach(() => expect(problems).toEqual([]));
 
-test('первый запуск: заставка сама уходит, путь к первому уровню в два касания', async ({ page }) => {
-  await page.goto('/');
-  await expect(page.locator('.splash')).toHaveCount(1);
-  await expect(page.locator('.splash')).toHaveCount(0, { timeout: 2000 });
-  await enter(page, 0);
-  await expect(page.locator('.board .cell')).toHaveCount(16);
-});
-
-test('заставка не мешает нажать кнопку под ней', async ({ page }) => {
-  await page.goto('/');
-  await expect(page.locator('.splash')).toHaveCount(1);
-  await button(page, /Путешествие/).tap();
-  await expect(page.locator('.level').first()).toBeVisible();
-});
+for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+  test(`заставка стоит около 2 секунд и держит касания, движение: ${reducedMotion}`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion });
+    await page.addInitScript(() => {
+      new MutationObserver(() => {
+        const mark = document.querySelector('.splash') ? 'shown' : 'gone';
+        const times = ((window as never as { times: Record<string, number> }).times ??= {});
+        if (mark === 'shown' || times.shown) times[mark] ??= performance.now();
+      }).observe(document, { childList: true, subtree: true });
+    });
+    await page.goto('/');
+    const journey = button(page, /Путешествие/);
+    await expect(page.locator('.splash')).toHaveCount(1);
+    const at = (await journey.boundingBox())!;
+    await page.touchscreen.tap(at.x + at.width / 2, at.y + at.height / 2);
+    await expect(page.locator('.splash')).toHaveCount(0);
+    await expect(journey).toBeVisible();
+    const { shown, gone } = await page.evaluate(() => (window as never as { times: { shown: number; gone: number } }).times);
+    expect(gone - shown).toBeGreaterThan(1900);
+    expect(gone - shown).toBeLessThan(2600);
+    await enter(page, 0);
+    await expect(page.locator('.board .cell')).toHaveCount(16);
+  });
+}
 
 for (const level of [0, 6, 16]) {
   test(`уровень ${level + 1} проходится касаниями: звезда, прогресс, следующий открыт`, async ({ page }) => {

@@ -619,13 +619,12 @@ h2:focus-visible { outline: none; }
   display: flex;
   align-items: center;
   justify-content: center;
-  pointer-events: none;
-  animation: away 200ms ease-in 620ms forwards;
+  animation: away 200ms ease-in 1800ms both;
 }
 .on-dark { background: #183630; color: #f7f1e5; }
 .on-light { background: #f7f1e5; color: #183630; }
-.splash-logo { position: absolute; top: 50%; left: 50%; width: 236px; margin: -25px 0 0 -118px; animation: retreat 300ms cubic-bezier(0.4, 0, 0.2, 1) 180ms both; }
-.splash-game { display: flex; flex-direction: column; align-items: center; animation: arrive 330ms ease-out 220ms both; }
+.splash-logo { position: absolute; top: 50%; left: 50%; width: 236px; margin: -25px 0 0 -118px; animation: retreat 320ms cubic-bezier(0.4, 0, 0.2, 1) 600ms both; }
+.splash-game { display: flex; flex-direction: column; align-items: center; animation: arrive 340ms ease-out 660ms both; }
 .splash-icon { width: 128px; height: 128px; border-radius: 30px; overflow: hidden; }
 .splash svg { display: block; width: 100%; }
 .splash strong { margin-top: 18px; font-size: 32px; }
