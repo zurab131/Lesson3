@@ -1,7 +1,8 @@
 import { wall } from '../art/workshop';
 import { completedUnits, isGiven, isRight, isWrong, type Game } from '../engine/game';
-import { findStep, type Deduction } from '../engine/solver';
-import { formatTime, type Strings } from '../i18n';
+import { findReasoning, type Clearing, type Reasoning } from '../engine/logic';
+import type { Deduction } from '../engine/solver';
+import { clearingText, formatTime, modeName, type Strings } from '../i18n';
 import type { Cue } from '../platform/feedback';
 import type { Action, Session } from '../state/session';
 import { hasEffects, HOLD_MS, type Settings } from '../state/settings';
@@ -40,6 +41,8 @@ const MESSAGE_MS = 2600;
 /** Крупнее клетки на маленьких полях уже не удобнее. */
 const MAX_CELL = { 4: 88, 6: 64, 9: 62 } as const;
 
+const inRow = (unit: readonly number[]): boolean => unit[1] === unit[0]! + 1;
+
 export class GameScreen {
   readonly element: HTMLElement;
   private readonly board: BoardView;
@@ -63,7 +66,7 @@ export class GameScreen {
     private readonly text: Strings,
     private readonly settings: Settings,
     private readonly calm: boolean,
-    /** Есть ли уровень после этого. */
+    /** Есть ли поле после этого. */
     private readonly hasNext: boolean,
     private readonly on: GameHandlers,
   ) {
@@ -313,7 +316,7 @@ export class GameScreen {
     this.element.classList.add('finished');
     const { text: t, session, on } = this;
     const won = session.status === 'won';
-    const heading = h('h2', { tabindex: '-1' }, won ? (this.hasNext ? t.won : t.allDone) : t.gameOver);
+    const heading = h('h2', { tabindex: '-1' }, won ? (session.mode.kind === 'free' ? t.solved : this.hasNext ? t.won : t.allDone) : t.gameOver);
     const details = h('p', {});
     if (won) {
       details.append(h('span', { class: 'timer' }, formatTime(session.elapsedMs)));
@@ -356,8 +359,8 @@ export class GameScreen {
       this.advise(t.hintWrong, t.erase, () => this.act({ type: 'erase', cell: wrong }));
       return;
     }
-    const step = findStep(game.values);
-    if (!step) {
+    const reasoning = findReasoning(game.values);
+    if (!reasoning) {
       this.advise(t.hintNone, null, null);
       return;
     }
@@ -368,15 +371,35 @@ export class GameScreen {
     this.on.changed();
     this.view.selected = null;
     this.render();
-    const inRow = step.unit[1] === step.unit[0]! + 1;
-    const look = { single: t.hintLookCell, box: t.hintLookBox, line: inRow ? t.hintLookRow : t.hintLookColumn }[step.rule];
-    this.board.highlight(step.unit);
-    this.advise(look, t.why, () => this.explain(step, inRow));
+    const { clearings, move } = reasoning;
+    const [first] = clearings;
+    const { rule, unit } = move;
+    const look = { single: t.hintLookCell, box: t.hintLookBox, line: inRow(unit) ? t.hintLookRow : t.hintLookColumn }[rule];
+    this.board.highlight(first ? first.cells : unit);
+    this.advise(first ? t.hintLookCells : look, t.why, () => this.explain(reasoning, 0));
   }
 
-  private explain(step: Deduction, inRow: boolean): void {
+  /** Трудный вывод объясняется по шагам: каждый исключает лишние цифры, последний ставит нужную. */
+  private explain(reasoning: Reasoning, index: number): void {
+    const clearing = reasoning.clearings[index];
+    if (!clearing) {
+      this.conclude(reasoning.move, reasoning.clearings.length > 0);
+      return;
+    }
+    this.showClearing(clearing);
+    this.advise(clearingText(this.text, clearing), this.text.further, () => this.explain(reasoning, index + 1));
+  }
+
+  private showClearing({ rule, unit, cells, removed }: Clearing): void {
+    const cut = removed.map(([cell]) => cell).filter((cell) => !cells.includes(cell));
+    this.board.highlight(unit, cells, rule === 'wing' ? cells[0]! : null, cut);
+  }
+
+  private conclude(step: Deduction, cleared: boolean): void {
     const t = this.text;
-    const reason = { single: t.hintSingle, box: t.hintBox, line: inRow ? t.hintRow : t.hintColumn }[step.rule];
+    const line = inRow(step.unit) ? (['hintRow', 'nowRow'] as const) : (['hintColumn', 'nowColumn'] as const);
+    const names = { single: ['hintSingle', 'nowSingle'], box: ['hintBox', 'nowBox'], line } as const;
+    const reason = t[names[step.rule][cleared ? 1 : 0]];
     this.board.highlight(step.unit, step.reasons, step.cell);
     this.advise(reason.replace('%', String(step.digit)), `${t.put} ${step.digit}`, () => {
       this.view.selected = step.cell;
@@ -436,7 +459,7 @@ export class GameScreen {
   private showCaption(): void {
     window.clearTimeout(this.messageTimer);
     this.caption.classList.remove('message');
-    this.caption.textContent = `${this.text.level} ${this.session.level + 1}`;
+    this.caption.textContent = modeName(this.text, this.session.mode);
   }
 
   /** Короткое сообщение на месте номера уровня. */

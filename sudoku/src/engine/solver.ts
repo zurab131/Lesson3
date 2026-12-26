@@ -30,7 +30,16 @@ export function candidates(shape: Shape, values: readonly number[]): number[] {
 /** Самый простой доступный ход или null. Видит только то же, что и игрок. */
 export function findStep(values: readonly number[], allowed: readonly Rule[] = RULES): Deduction | null {
   const shape = shapeOf(values);
-  const possible = candidates(shape, values);
+  return findMove(shape, values, candidates(shape, values), allowed);
+}
+
+/** То же, когда часть цифр в клетках уже исключена рассуждением. */
+export function findMove(
+  shape: Shape,
+  values: readonly number[],
+  possible: readonly number[],
+  allowed: readonly Rule[] = RULES,
+): Deduction | null {
   for (const rule of allowed) {
     const found = rule === 'single' ? findSingle(shape, values, possible) : findPlace(shape, values, possible, rule);
     if (found) return found;

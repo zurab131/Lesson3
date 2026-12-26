@@ -1,9 +1,10 @@
 import { homeScene } from '../art/workshop';
-import { dictionaries, resolveLanguage, type Strings } from '../i18n';
-import { CHAPTERS, LEVEL_COUNT } from '../levels';
+import { dictionaries, formatTime, modeName, resolveLanguage, type Strings } from '../i18n';
+import { CHAPTERS, LEVEL_COUNT, TIER_COUNT, type Mode } from '../levels';
 import type { Cue, Feedback } from '../platform/feedback';
 import type { Lifecycle } from '../platform/lifecycle';
 import { QueuedWriter, type KeyValueStore } from '../platform/storage';
+import { parseFree, recordFree, skipFree, type Free } from '../state/free';
 import { doneCount, isUnlocked, nextLevel, parseProgress, recordLevel, type Progress } from '../state/progress';
 import { parseGame, serializeGame } from '../state/save';
 import { Session, type Clock } from '../state/session';
@@ -25,13 +26,14 @@ export interface AppPlatform {
 type Toggle = 'sound' | 'vibration' | 'showTimer' | 'highlight' | 'reduceMotion';
 /** Сколько секунд длится пробная реклама. */
 const AD_SECONDS = 5;
-type Screen = 'home' | 'levels' | 'game';
+type Screen = 'home' | 'tiers' | 'levels' | 'game';
 
 export class SudokuApp {
   private readonly writer: QueuedWriter;
   private readonly systemCalm = window.matchMedia('(prefers-reduced-motion: reduce)');
   private settings: Settings = parseSettings(null);
   private progress: Progress = {};
+  private free: Free = parseFree(null);
   private session: Session | null = null;
   private view: View = freshView();
   private gameScreen: GameScreen | null = null;
@@ -44,9 +46,10 @@ export class SudokuApp {
   }
 
   async start(): Promise<void> {
-    const [settings, progress, game] = await Promise.all(['settings', 'progress', 'game'].map((key) => this.read(key)));
+    const [settings, progress, free, game] = await Promise.all(['settings', 'progress', 'free', 'game'].map((key) => this.read(key)));
     this.settings = parseSettings(settings);
     this.progress = parseProgress(progress);
+    this.free = parseFree(free);
     if (game) {
       const saved = parseGame(JSON.stringify(game));
       if (saved) this.session = Session.restore(saved, this.platform.clock);
@@ -140,8 +143,9 @@ export class SudokuApp {
       h(
         'nav',
         { class: 'menu' },
-        started ? button(t.continue, () => this.resumeGame(), `${t.level} ${started.level + 1}`, 'primary') : null,
-        button(t.journey, () => this.showLevels(), `${doneCount(progress)} / ${LEVEL_COUNT}`, started ? '' : 'primary'),
+        started ? button(t.continue, () => this.resumeGame(), modeName(t, started.mode), 'primary') : null,
+        button(t.play, () => this.showTiers(), this.free.last === null ? '' : t.tiers[this.free.last], started ? '' : 'primary'),
+        button(t.journey, () => this.showLevels(), `${doneCount(progress)} / ${LEVEL_COUNT}`),
         h('div', { class: 'menu-row' }, button(t.settings, () => this.openSettings(), '', 'quiet'), button(t.help, () => this.openHelp(), '', 'quiet')),
       ),
     );
@@ -151,6 +155,45 @@ export class SudokuApp {
     const base = cover.getBoundingClientRect();
     const box = land.getBoundingClientRect();
     cover.prepend(homeScene(theme, cover.clientWidth, cover.scrollHeight, box.top - base.top, box.bottom - base.top - 14));
+  }
+
+  /** Игрок сам выбирает трудность. */
+  private showTiers(): void {
+    const t = this.text;
+    const { last, tiers } = this.free;
+    const card = (tier: number) => {
+      const { solved, bestMs } = tiers[tier]!;
+      const facts = [solved ? `${t.solvedCount} ${solved}` : '', bestMs === null ? '' : `${t.bestTime} ${formatTime(bestMs)}`];
+      const marks = Array.from({ length: TIER_COUNT }, (_, i) => h('i', { class: i <= tier ? 'on' : '' }));
+      return h(
+        'button',
+        { class: `tier${tier === last ? ' last' : ''}`, onclick: () => this.chooseTier(tier) },
+        h('span', { class: 'tier-head' }, h('strong', {}, t.tiers[tier]!), h('span', { class: 'marks', 'aria-hidden': 'true' }, ...marks)),
+        h('span', { class: 'tier-hint' }, t.tierHints[tier]!),
+        solved ? h('small', {}, facts.filter(Boolean).join(' · ')) : null,
+      );
+    };
+    this.show(
+      'tiers',
+      h(
+        'main',
+        { class: 'screen page' },
+        h(
+          'div',
+          { class: 'bar' },
+          h('button', { class: 'icon-button', 'aria-label': t.back, onclick: () => this.showHome() }, icon('back')),
+          h('h1', {}, t.chooseTier),
+          h('span', { class: 'tally' }),
+        ),
+        h('div', { class: 'scroll' }, ...t.tiers.map((_, tier) => card(tier)), h('p', { class: 'hint' }, t.tierRules)),
+      ),
+    );
+  }
+
+  private chooseTier(tier: number): void {
+    const { session } = this;
+    if (session?.isInProgress && session.mode.kind === 'free' && session.mode.tier === tier) this.resumeGame();
+    else this.choose({ kind: 'free', tier, index: this.free.tiers[tier]!.next });
   }
 
   private showLevels(): void {
@@ -167,7 +210,7 @@ export class SudokuApp {
           class: `level ${result ? 'done' : open ? 'ready' : 'locked'}${index === next ? ' next' : ''}`,
           disabled: !open,
           'aria-label': [`${t.level} ${index + 1}`, state].filter(Boolean).join(', '),
-          onclick: () => this.chooseLevel(index),
+          onclick: () => this.choose({ kind: 'level', index }),
         },
         h('span', {}, String(index + 1)),
         result ? icon(result.clean ? 'star' : 'check') : open ? null : icon('lock'),
@@ -198,20 +241,26 @@ export class SudokuApp {
     page.querySelector('.level.next')?.scrollIntoView({ block: 'center' });
   }
 
-  private chooseLevel(index: number): void {
+  private choose(mode: Mode): void {
     const t = this.text;
     const { session } = this;
-    if (!session?.isInProgress) this.startLevel(index);
-    else if (session.level === index) this.resumeGame();
-    else this.confirm(t.otherAsk, t.otherHint, t.yes, () => this.startLevel(index), () => this.dismissSheet());
+    if (!session?.isInProgress) this.startGame(mode);
+    else if (session.mode.kind === mode.kind && session.mode.index === mode.index && mode.kind === 'level') this.resumeGame();
+    else this.confirm(t.otherAsk, t.otherHint, t.yes, () => this.startGame(mode), () => this.dismissSheet());
   }
 
-  private startLevel(index: number): void {
-    this.session = Session.start(index, this.platform.createId(), this.platform.clock);
+  private startGame(mode: Mode): void {
+    if (mode.kind === 'free' && this.free.last !== mode.tier) this.saveFree({ ...this.free, last: mode.tier });
+    this.session = Session.start(mode, this.platform.createId(), this.platform.clock);
     this.view = freshView();
     this.damaged = false;
     this.saveGame();
     this.showGame();
+  }
+
+  private saveFree(free: Free): void {
+    this.free = free;
+    this.writer.write('free', JSON.stringify(free));
   }
 
   private resumeGame(): void {
@@ -221,14 +270,15 @@ export class SudokuApp {
 
   private showGame(): void {
     const session = this.session!;
-    const { level } = session;
-    const screen = new GameScreen(session, this.view, this.text, this.settings, this.isCalm, level + 1 < LEVEL_COUNT, {
+    const { mode } = session;
+    const next: Mode | null = mode.kind === 'level' && mode.index + 1 >= LEVEL_COUNT ? null : { ...mode, index: mode.index + 1 };
+    const screen = new GameScreen(session, this.view, this.text, this.settings, this.isCalm, next !== null, {
       back: () => this.leaveGame(),
       pause: () => this.openPause(),
       changed: () => this.gameChanged(),
       cue: (cue) => this.cue(cue),
-      next: () => (level + 1 < LEVEL_COUNT ? this.startLevel(level + 1) : this.showLevels()),
-      again: () => this.startLevel(level),
+      next: () => (next ? this.startGame(next) : this.showLevels()),
+      again: () => this.startGame(mode),
       watchAd: () => this.watchAd(),
     });
     this.show('game', screen.element);
@@ -240,8 +290,14 @@ export class SudokuApp {
   private gameChanged(): void {
     const { session } = this;
     if (session?.status === 'won') {
-      this.progress = recordLevel(this.progress, session.level, Math.round(session.elapsedMs), session.isClean);
-      this.writer.write('progress', JSON.stringify(this.progress));
+      const { mode, isClean } = session;
+      const ms = Math.round(session.elapsedMs);
+      if (mode.kind === 'free') {
+        this.saveFree(recordFree(this.free, mode.tier, mode.index, ms, isClean));
+      } else {
+        this.progress = recordLevel(this.progress, mode.index, ms, isClean);
+        this.writer.write('progress', JSON.stringify(this.progress));
+      }
     }
     this.saveGame();
   }
@@ -332,6 +388,7 @@ export class SudokuApp {
   private openPause(): void {
     const { session, text: t } = this;
     if (!session || session.isFinished || !this.gameScreen) return;
+    const { mode } = session;
     session.pause();
     this.gameScreen.cover(true);
     this.saveGame();
@@ -346,12 +403,21 @@ export class SudokuApp {
         button(t.continue, () => this.closePause(), 'primary'),
         session.status === 'stuck' ? null : button(t.fillNotes, () => this.confirm(t.fillAsk, t.fillHint, t.fillYes, () => this.fillNotes(), () => this.openPause())),
         button(t.restart, () =>
-          this.confirm(t.restartAsk, t.otherHint, t.yes, () => this.startLevel(session.level), () => this.openPause()),
+          this.confirm(t.restartAsk, t.otherHint, t.yes, () => this.startGame(session.mode), () => this.openPause()),
         ),
+        mode.kind === 'free'
+          ? button(t.otherField, () => this.confirm(t.otherFieldAsk, t.otherHint, t.yes, () => this.skipField(mode), () => this.openPause()))
+          : null,
         button(t.settings, () => this.openSettings(), 'quiet'),
         button(t.home, () => this.leaveGame(), 'quiet'),
       ),
     );
+  }
+
+  /** Поле не понравилось или не даётся: следующее той же трудности. */
+  private skipField(mode: Mode & { kind: 'free' }): void {
+    this.saveFree(skipFree(this.free, mode.tier, mode.index));
+    this.startGame({ ...mode, index: mode.index + 1 });
   }
 
   private closePause(): void {
@@ -420,6 +486,8 @@ export class SudokuApp {
   private redraw(): void {
     if (this.screen === 'levels') {
       this.showLevels();
+    } else if (this.screen === 'tiers') {
+      this.showTiers();
     } else if (this.screen === 'home') {
       this.showHome();
     } else {
@@ -463,7 +531,7 @@ export class SudokuApp {
     if (this.sheet) this.sheet.back();
     else if (this.screen === 'game') {
       if (!this.gameScreen?.closeOnBack()) this.leaveGame();
-    } else if (this.screen === 'levels') this.showHome();
+    } else if (this.screen !== 'home') this.showHome();
     else this.platform.lifecycle.minimize();
   }
 

@@ -388,10 +388,12 @@ h2:focus-visible { outline: none; }
 .hinting .cell.area { opacity: 1; background: var(--near); }
 .hinting .cell.look { opacity: 1; background: var(--same); box-shadow: inset 0 0 0 3px var(--accent); }
 .hinting .cell.target { opacity: 1; background: var(--amber); color: var(--on-amber); box-shadow: inset 0 0 0 4px var(--primary); }
+/* Пунктир отличает исключённые клетки не только цветом. */
+.hinting .cell.cut { opacity: 1; outline: 2px dashed var(--accent); outline-offset: -5px; }
 .hinting .cell.target .notes { color: var(--on-amber); }
 
 /* Низ одной высоты для клавиш, совета и итога, чтобы поле не прыгало. */
-.dock { display: flex; flex: none; align-items: center; justify-content: center; min-height: 124px; }
+.dock { display: flex; flex: none; align-items: flex-end; justify-content: center; height: 124px; }
 .keypad { display: grid; grid-gap: 6px; width: 100%; }
 .keys-9 { grid-template-columns: repeat(6, 1fr); }
 .keys-6 { grid-template-columns: repeat(6, 1fr); }
@@ -446,7 +448,7 @@ h2:focus-visible { outline: none; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; grid-gap: var(--gap); }
 .pair .button { padding-left: 6px; padding-right: 6px; }
 .message-panel, .result { width: 100%; animation: rise 160ms ease-out; }
-.message-panel p { display: flex; align-items: center; justify-content: center; min-height: 52px; margin-bottom: 8px; font-size: 1.0625rem; line-height: 1.2; text-align: center; }
+.message-panel p { display: flex; align-items: center; justify-content: center; min-height: 52px; margin-bottom: 8px; font-size: min(1.0625rem, 6vw); line-height: 1.2; text-align: center; }
 .message-panel .button { min-height: 58px; font-size: min(1.1875rem, 6vw); }
 .result { text-align: center; }
 .guarded { pointer-events: none; }
@@ -465,6 +467,32 @@ h2:focus-visible { outline: none; }
 @keyframes rise {
   from { opacity: 0; transform: translateY(14px); }
 }
+
+/* Выбор трудности */
+.tier {
+  display: block;
+  width: 100%;
+  min-height: 84px;
+  margin-bottom: 12px;
+  padding: 12px 16px 14px;
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: inset 0 -4px 0 var(--edge), 0 0 0 1px var(--edge);
+  text-align: left;
+}
+.tier:active { transform: translateY(2px); }
+.tier.last { box-shadow: inset 0 0 0 3px var(--accent); }
+.tier-head { display: flex; align-items: center; justify-content: space-between; }
+.tier strong { font-family: var(--display); font-size: 1.25rem; font-weight: 700; }
+.tier-hint { display: block; margin-top: 4px; font-size: 1.0625rem; line-height: 1.25; }
+.tier small { display: block; margin-top: 4px; color: var(--quiet); font-size: 1rem; font-variant-numeric: tabular-nums; }
+.marks { display: flex; flex: none; align-items: flex-end; margin-left: 10px; }
+.marks i { width: 6px; height: 10px; margin-left: 4px; border: 1px solid var(--accent); border-radius: 2px; }
+.marks i:nth-child(2) { height: 13px; }
+.marks i:nth-child(3) { height: 16px; }
+.marks i:nth-child(4) { height: 19px; }
+.marks i:nth-child(5) { height: 22px; }
+.marks i.on { background: var(--accent); }
 
 /* Уровни */
 .page { display: flex; flex-direction: column; padding-bottom: 0; }
@@ -605,7 +633,7 @@ h2:focus-visible { outline: none; }
 [data-shape='soft'] .key.hint-key { background-image: linear-gradient(170deg, #fff0c8, var(--amber) 60%); }
 [data-shape='soft'] .board { border-radius: 14px; overflow: hidden; box-shadow: 0 0 0 1.5px var(--line), 0 8px 22px var(--shadow); }
 [data-shape='soft'] .panel { border-radius: 28px; box-shadow: var(--plump), 0 12px 34px var(--shadow); }
-[data-shape='soft'] .chapter { box-shadow: var(--plump), 0 4px 10px var(--shadow); }
+[data-shape='soft'] .tier:not(.last), [data-shape='soft'] .chapter { box-shadow: var(--plump), 0 4px 10px var(--shadow); }
 [data-shape='soft'] .level.done, [data-shape='soft'] .level.ready:not(.next) { box-shadow: var(--plump), 0 3px 8px var(--shadow); }
 
 /* Заставка GRIDMORO */
@@ -653,7 +681,7 @@ h2:focus-visible { outline: none; }
   .bar-end .icon-button { margin: 8px 0 0; }
   .game > .subtitle { position: absolute; top: 12px; right: 12px; width: 300px; margin: 0; }
   .stage { height: 100%; margin: 0 8px; }
-  .game > .dock { width: 300px; min-height: 0; margin: 0; }
+  .game > .dock { align-items: center; width: 300px; height: auto; margin: 0; }
   .keys-9, .keys-6 { grid-template-columns: repeat(3, 1fr); }
   .keys-6 .tool { grid-column: auto; }
   .key { height: 52px; }

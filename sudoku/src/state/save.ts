@@ -1,13 +1,14 @@
 import { HEARTS, MAX_EXTRA, type Before, type Game } from '../engine/game';
 import { allDigits, formatGrid, parseGrid } from '../engine/grid';
 import { FREE_HINTS } from './session';
-import { LEVEL_COUNT, levelGame } from '../levels';
+import { LEVEL_COUNT, modeGame, TIER_COUNT, type Mode } from '../levels';
 
-export const SAVE_VERSION = 1;
+/** Вторая версия добавила партии выбранной трудности. Записи первой читаются как прежде. */
+export const SAVE_VERSION = 2;
 
 export interface SavedGame {
   game: Game;
-  level: number;
+  mode: Mode;
   /** Своя метка каждой партии. */
   id: string;
   hints: number;
@@ -19,10 +20,10 @@ export interface SavedGame {
 }
 
 /** Решения в сохранении нет: его находит решатель. */
-export function serializeGame({ game, level, id, hints, hintExtra, hintAt, filled, elapsedMs }: SavedGame): string {
+export function serializeGame({ game, mode, id, hints, hintExtra, hintAt, filled, elapsedMs }: SavedGame): string {
   return JSON.stringify({
     v: SAVE_VERSION,
-    mode: { kind: 'level', index: level },
+    mode,
     id,
     size: game.shape.size,
     givens: formatGrid(game.givens),
@@ -50,15 +51,21 @@ export function parseGame(text: string): SavedGame | null {
 
 const isCount = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
 
+function parseMode(raw: unknown): Mode | null {
+  const { kind, tier, index } = (raw ?? {}) as Record<string, unknown>;
+  if (!isCount(index)) return null;
+  if (kind === 'level') return index < LEVEL_COUNT ? { kind, index } : null;
+  if (kind === 'free') return isCount(tier) && tier < TIER_COUNT ? { kind, tier, index } : null;
+  return null;
+}
+
 function validate(raw: unknown): SavedGame | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const s = raw as Record<string, unknown>;
-  const mode = s.mode as { kind?: unknown; index?: unknown } | null;
-  if (s.v !== SAVE_VERSION || typeof s.id !== 'string' || mode?.kind !== 'level') return null;
-  const level = mode.index;
-  if (!isCount(level) || level >= LEVEL_COUNT) return null;
+  const mode = parseMode(s.mode);
+  if ((s.v !== 1 && s.v !== SAVE_VERSION) || typeof s.id !== 'string' || !mode) return null;
 
-  const fresh = levelGame(level);
+  const fresh = modeGame(mode);
   const { shape, givens, solution } = fresh;
   const area = givens.length;
   if (s.size !== shape.size || s.givens !== formatGrid(givens)) return null;
@@ -115,5 +122,5 @@ function validate(raw: unknown): SavedGame | null {
     mistakes: s.mistakes as [number, number][],
     extra,
   };
-  return { game, level, id: s.id, hints, hintExtra, hintAt, filled, elapsedMs };
+  return { game, mode, id: s.id, hints, hintExtra, hintAt, filled, elapsedMs };
 }

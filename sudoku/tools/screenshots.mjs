@@ -21,6 +21,11 @@ async function phone(theme, locale, sharp = false) {
     deviceScaleFactor: sharp ? 1 : 2, isMobile: true, hasTouch: true, locale,
   });
   const page = await context.newPage();
+  // Заставка на снимках не нужна.
+  await page.addInitScript(() => {
+    const real = window.setTimeout;
+    window.setTimeout = (run, ms) => real(run, ms === 2000 ? 0 : ms);
+  });
   // Видео снимается в точках страницы. Чтобы оно было чётким, экран вдвое больше, а страница по-прежнему 393.
   if (sharp) {
     await page.route(url, async (route) => {
@@ -79,7 +84,16 @@ async function shots(theme, locale) {
     await page.screenshot({ path: `${out}/${theme}-${locale.slice(0, 2)}-${name}.png` });
   };
   await shot('1-home');
-  await page.locator('.menu .primary').tap();
+  await page.locator('.menu .button').first().tap();
+  await shot('10-tiers');
+  await page.locator('.tier').nth(4).tap();
+  await deepHint(page, shot);
+  await page.locator('.advice .quiet').tap();
+  await page.locator('.bar .icon-button').first().tap();
+  await page.evaluate(() => localStorage.removeItem('CapacitorStorage.game'));
+  await page.reload();
+  await page.waitForSelector('.splash', { state: 'detached' });
+  await page.locator('.menu .button').nth(1).tap();
   await shot('2-levels');
   await page.locator('.level.next').tap();
   const answer = await solution(page);
@@ -124,9 +138,38 @@ async function shots(theme, locale) {
   await page.context().close();
 }
 
+/** Играет «Мегу», пока совет не станет многошаговым, и снимает его. */
+async function deepHint(page, shot) {
+  for (let i = 0; i < 40; i++) {
+    await hint(page).tap();
+    const deep = /эти клетки|these cells/.test(await page.locator('.advice').textContent());
+    if (deep) {
+      await go(page).tap();
+      await shot('11-mega-hint');
+      return;
+    }
+    await go(page).tap();
+    const target = await page.locator('.cell.target').getAttribute('data-cell');
+    const digit = /\d/.exec(await go(page).textContent())[0];
+    // Цифру ставит игрок: так советы не кончаются и рекламы нет.
+    await page.locator('.advice .quiet').tap();
+    await page.locator(`[data-cell="${target}"]`).tap();
+    await page.locator(`[data-key="${digit}"]`).tap();
+    // С главного экрана партия не пишется, поэтому правка сохранения не затрётся.
+    await page.locator('.bar .icon-button').first().tap();
+    await page.evaluate(() => {
+      const key = 'CapacitorStorage.game';
+      localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)), hints: 0, hintAt: '' }));
+    });
+    await page.reload();
+    await page.waitForSelector('.splash', { state: 'detached' });
+    await page.locator('.menu .primary').tap();
+  }
+}
+
 async function video() {
   const page = await phone('dark', 'ru-RU', true);
-  await page.locator('.menu .primary').tap();
+  await page.locator('.menu .button').nth(1).tap();
   await page.locator('.level').nth(6).tap();
   const cdp = await page.context().newCDPSession(page);
   const folder = mkdtempSync(join(tmpdir(), 'frames-'));

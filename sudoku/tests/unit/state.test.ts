@@ -1,7 +1,8 @@
 import * as fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
-import { LEVEL_COUNT, levelGame } from '../../src/levels';
+import { LEVEL_COUNT, levelGame, TIER_COUNT, type Mode } from '../../src/levels';
 import { QueuedWriter } from '../../src/platform/storage';
+import { parseFree, recordFree, skipFree } from '../../src/state/free';
 import { isUnlocked, nextLevel, parseProgress, recordLevel, starCount } from '../../src/state/progress';
 import { parseGame, serializeGame } from '../../src/state/save';
 import { Session, type Action } from '../../src/state/session';
@@ -12,6 +13,7 @@ const fakeClock = () => {
   return { clock: () => now, pass: (ms: number) => (now += ms) };
 };
 const round = (session: Session) => parseGame(serializeGame(session.snapshot()));
+const level = (index: number): Mode => ({ kind: 'level', index });
 const blank = (level: number, skip = 0) => levelGame(level).givens.flatMap((v, c) => (v ? [] : [c]))[skip]!;
 
 const action = fc.oneof(
@@ -25,11 +27,23 @@ const suited = (a: Action, size: number): Action => {
   return 'digit' in a ? { ...a, cell, digit: ((a.digit - 1) % size) + 1 } : { ...a, cell };
 };
 
+const anyMode: fc.Arbitrary<Mode> = fc.oneof(
+  fc.integer({ min: 0, max: LEVEL_COUNT - 1 }).map(level),
+  fc.record({ kind: fc.constant('free' as const), tier: fc.nat(TIER_COUNT - 1), index: fc.nat(350) }),
+);
+
 describe('сохранение', () => {
+  it('партия первой версии игры открывается', () => {
+    const session = Session.start(level(25), 'id', () => 0);
+    session.dispatch({ type: 'note', cell: blank(25), digit: 4 });
+    const old = { ...(JSON.parse(serializeGame(session.snapshot())) as object), v: 1 };
+    expect(parseGame(JSON.stringify(old))).toEqual(session.snapshot());
+  });
+
   it('читается после любых ходов и возвращает ту же партию', () => {
     fc.assert(
-      fc.property(fc.integer({ min: 0, max: LEVEL_COUNT - 1 }), fc.array(action, { maxLength: 60 }), (level, actions) => {
-        const session = Session.start(level, 'id', () => 0);
+      fc.property(anyMode, fc.array(action, { maxLength: 60 }), (mode, actions) => {
+        const session = Session.start(mode, 'id', () => 0);
         for (const a of actions) session.dispatch(suited(a, session.game.shape.size));
         expect(round(session)).toEqual(session.snapshot());
       }),
@@ -38,16 +52,16 @@ describe('сохранение', () => {
   });
 
   it('решения в файле нет', () => {
-    const session = Session.start(25, 'id', () => 0);
+    const session = Session.start(level(25), 'id', () => 0);
     expect(serializeGame(session.snapshot())).not.toContain(session.game.solution.join(''));
   });
 
   it('законченные партии тоже читаются', () => {
-    const won = Session.start(3, 'id', () => 0);
+    const won = Session.start(level(3), 'id', () => 0);
     won.game.solution.forEach((digit, cell) => won.dispatch({ type: 'place', cell, digit }));
     expect(won.status).toBe('won');
     expect(round(won)).toEqual(won.snapshot());
-    const lost = Session.start(25, 'id', () => 0);
+    const lost = Session.start(level(25), 'id', () => 0);
     for (let i = 0; i < 6; i++) {
       const cell = blank(25, i);
       lost.dispatch({ type: 'place', cell, digit: (lost.game.solution[cell]! % 9) + 1 });
@@ -59,7 +73,7 @@ describe('сохранение', () => {
   });
 
   it('порченые данные отвергаются, а не ломают игру', () => {
-    const session = Session.start(25, 'id', () => 0);
+    const session = Session.start(level(25), 'id', () => 0);
     const cell = blank(25);
     const given = session.game.givens.findIndex(Boolean);
     session.dispatch({ type: 'note', cell, digit: 4 });
@@ -70,7 +84,8 @@ describe('сохранение', () => {
     const wrong = String((session.game.solution[cell]! % 9) + 1);
     const bad: Record<string, unknown>[] = [
       { v: 99 }, { v: undefined }, { id: 5 }, { mode: null }, { mode: { kind: 'level', index: 30 } },
-      { mode: { kind: 'level', index: 24 } }, { size: 6 }, { givens: text.replace('.', '1') }, { values: '123' },
+      { mode: { kind: 'level', index: 24 } }, { mode: { kind: 'free', index: 0 } },
+      { mode: { kind: 'free', tier: TIER_COUNT, index: 0 } }, { mode: { kind: 'free', tier: 0, index: -1 } }, { mode: { kind: 'x', index: 25 } }, { size: 6 }, { givens: text.replace('.', '1') }, { values: '123' },
       { values: put(given, '.') }, { values: put(blank(25, 1), 'x') }, { values: put(blank(25, 1), wrong) },
       { values: put(cell, wrong) }, { notes: [] }, { notes: (good.notes as number[]).map(() => 1) },
       { history: [[[given, 0, 0]]] }, { history: [[]] }, { history: [[[cell, 10, 0]]] }, { history: 'x' },
@@ -85,7 +100,7 @@ describe('сохранение', () => {
 describe('партия', () => {
   it('время стоит на паузе и после конца', () => {
     const { clock, pass } = fakeClock();
-    const session = Session.start(0, 'id', clock);
+    const session = Session.start(level(0), 'id', clock);
     session.resume();
     pass(1000);
     session.pause();
@@ -102,7 +117,7 @@ describe('партия', () => {
 
   it('восстановленная стоит на паузе и продолжает счёт', () => {
     const { clock, pass } = fakeClock();
-    const first = Session.start(20, 'id', clock);
+    const first = Session.start(level(20), 'id', clock);
     first.resume();
     pass(3000);
     first.dispatch({ type: 'note', cell: blank(20), digit: 1 });
@@ -116,7 +131,7 @@ describe('партия', () => {
   });
 
   it('звезду отнимают совет, ошибка и готовые заметки, но не отмена и не свои заметки', () => {
-    const start = () => Session.start(20, 'id', () => 0);
+    const start = () => Session.start(level(20), 'id', () => 0);
     const cell = blank(20);
     const calm = start();
     calm.dispatch({ type: 'note', cell, digit: 1 });
@@ -137,7 +152,7 @@ describe('партия', () => {
   });
 
   it('три совета бесплатны, дальше каждый за рекламу; повтор того же совета не тратится', () => {
-    const session = Session.start(20, 'id', () => 0);
+    const session = Session.start(level(20), 'id', () => 0);
     const step = (i: number) => session.dispatch({ type: 'place', cell: blank(20, i), digit: session.game.solution[blank(20, i)]! });
     for (let i = 0; i < 3; i++) {
       expect(session.useHint()).toBe(true);
@@ -157,7 +172,7 @@ describe('партия', () => {
 
   it('пока игрок решает о четвёртой ошибке, время стоит', () => {
     const { clock, pass } = fakeClock();
-    const session = Session.start(20, 'id', clock);
+    const session = Session.start(level(20), 'id', clock);
     session.resume();
     for (let i = 0; i < 4; i++) session.dispatch({ type: 'place', cell: blank(20, i), digit: (session.game.solution[blank(20, i)]! % 9) + 1 });
     pass(1000);
@@ -168,7 +183,7 @@ describe('партия', () => {
   });
 
   it('нетронутая партия начатой не считается', () => {
-    const session = Session.start(20, 'id', () => 0);
+    const session = Session.start(level(20), 'id', () => 0);
     expect(session.isInProgress).toBe(false);
     session.dispatch({ type: 'note', cell: blank(20), digit: 1 });
     expect(session.isInProgress).toBe(true);
@@ -187,6 +202,22 @@ describe('прогресс', () => {
     expect(starCount(progress)).toBe(1);
     expect(parseProgress({ 0: { bestMs: 1, clean: true }, 1: { bestMs: -1 }, 99: { bestMs: 1 } })).toEqual({ 0: { bestMs: 1, clean: true } });
   });
+});
+
+it('успехи по трудностям: повтор не считается дважды, рекорд только чистый, порча не ломает', () => {
+  let free = parseFree(null);
+  free = recordFree(free, 2, 0, 9000, false);
+  expect(free.tiers[2]).toEqual({ next: 1, solved: 1, bestMs: null });
+  expect(recordFree(free, 2, 0, 5, true)).toBe(free);
+  free = recordFree(recordFree(free, 2, 1, 7000, true), 2, 2, 8000, true);
+  expect(free.tiers[2]).toEqual({ next: 3, solved: 3, bestMs: 7000 });
+  free = skipFree(free, 2, 3);
+  expect(free.tiers[2]).toEqual({ next: 4, solved: 3, bestMs: 7000 });
+  expect(skipFree(free, 2, 1)).toEqual(free);
+  expect(parseFree(JSON.parse(JSON.stringify(free)))).toEqual(free);
+  for (const junk of [5, [], { last: 9, tiers: 'x' }, { tiers: [{ next: -1, solved: 0 }, { next: 1, solved: 2 }, null] }]) {
+    expect(parseFree(junk)).toEqual(parseFree(null));
+  }
 });
 
 it('испорченная настройка не сбрасывает остальные', () => {

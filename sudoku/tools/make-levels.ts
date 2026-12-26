@@ -1,9 +1,11 @@
 // Подбирает уровни глав. Запуск: npm run levels
 // Печатает готовый src/levels/data.ts. Уже выпущенные уровни не пересоздавать: на них опираются сохранённые партии.
-import { allDigits, countDigits, formatGrid, SHAPES, type Shape, type Size } from '../src/engine/grid';
-import { createRandom, randomBelow, type Random } from '../src/engine/prng';
+import { formatGrid, SHAPES, type Size } from '../src/engine/grid';
+import { createRandom, type Random } from '../src/engine/prng';
 import { findSolutions, solve, type Rule } from '../src/engine/solver';
 import { canonical } from '../src/engine/twins';
+import { mix } from '../src/levels/shuffle';
+import { fullGrid } from './full-grid';
 
 interface Plan { size: Size; rules: Rule[]; clues: number[]; boxSteps: [number, number][] }
 const ramp = (count: number, from: number, to: number) =>
@@ -15,44 +17,11 @@ const PLANS: Plan[] = [
   { size: 9, rules: ['single', 'box'], clues: ramp(15, 42, 36), boxSteps: ramp(15, 1, 14).map((n) => [n, n + 2]) },
 ];
 
-const shuffle = <T>(random: Random, list: T[]): T[] => {
-  for (let i = list.length - 1; i > 0; i--) {
-    const j = randomBelow(random, i + 1);
-    [list[i], list[j]] = [list[j]!, list[i]!];
-  }
-  return list;
-};
-
-function fullGrid(shape: Shape, random: Random): number[] {
-  const values = Array.from({ length: shape.size ** 2 }, () => 0);
-  const fill = (): boolean => {
-    let target = -1;
-    let options = 0;
-    let fewest = 99;
-    values.forEach((value, cell) => {
-      if (value) return;
-      let mask = allDigits(shape);
-      for (const peer of shape.peers[cell]!) mask &= ~(1 << values[peer]!);
-      if (countDigits(mask) < fewest) [target, options, fewest] = [cell, mask, countDigits(mask)];
-    });
-    if (target < 0) return true;
-    for (const digit of shuffle(random, Array.from({ length: shape.size }, (_, i) => i + 1))) {
-      if (!(options & (1 << digit))) continue;
-      values[target] = digit;
-      if (fill()) return true;
-    }
-    values[target] = 0;
-    return false;
-  };
-  fill();
-  return values;
-}
-
 /** Убирает цифры парами, симметричными относительно середины. */
 function carve(full: number[], clues: number, rules: Rule[], random: Random): number[] | null {
   const grid = [...full];
   let left = grid.length;
-  for (const cell of shuffle(random, grid.map((_, i) => i))) {
+  for (const cell of mix(random, grid.map((_, i) => i))) {
     if (left <= clues) break;
     const twin = grid.length - 1 - cell;
     const pair = left - clues >= 2 && twin !== cell ? [cell, twin] : [cell];

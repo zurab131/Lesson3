@@ -11,7 +11,7 @@ import {
   type Status,
 } from '../engine/game';
 import { formatGrid } from '../engine/grid';
-import { levelGame } from '../levels';
+import { modeGame, type Mode } from '../levels';
 import type { SavedGame } from './save';
 
 export type Action =
@@ -19,7 +19,7 @@ export type Action =
   | { type: 'erase'; cell: number }
   | { type: 'undo' | 'fill' };
 
-/** Бесплатные советы на уровень. Каждый следующий — за просмотр рекламы. */
+/** Бесплатные советы на поле. Каждый следующий — за просмотр рекламы. */
 export const FREE_HINTS = 3;
 
 /** Монотонные часы, мс. */
@@ -32,8 +32,8 @@ export class Session {
 
   private constructor(
     private current: Game,
-    readonly level: number,
-    /** Отличает одну партию от другой, даже если уровень тот же. */
+    readonly mode: Mode,
+    /** Отличает одну партию от другой, даже если поле то же. */
     readonly id: string,
     private hintCount: number,
     /** Советы, полученные за рекламу. */
@@ -45,15 +45,15 @@ export class Session {
     private readonly clock: Clock,
   ) {}
 
-  static start(level: number, id: string, clock: Clock): Session {
-    return new Session(levelGame(level), level, id, 0, 0, '', false, 0, clock);
+  static start(mode: Mode, id: string, clock: Clock): Session {
+    return new Session(modeGame(mode), mode, id, 0, 0, '', false, 0, clock);
   }
 
   /** Восстановленная партия всегда стоит на паузе. */
   static restore(saved: SavedGame, clock: Clock): Session {
     const session = new Session(
       saved.game,
-      saved.level,
+      saved.mode,
       saved.id,
       saved.hints,
       saved.hintExtra,
@@ -163,7 +163,7 @@ export class Session {
   snapshot(): SavedGame {
     return {
       game: this.current,
-      level: this.level,
+      mode: this.mode,
       id: this.id,
       hints: this.hintCount,
       hintExtra: this.hintExtra,

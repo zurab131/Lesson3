@@ -110,12 +110,13 @@ export class BoardView {
     return this.cells[0]!.offsetWidth;
   }
 
-  /** Совет: область, на которую смотреть, цифры-причины и клетка, о которой вывод. */
-  highlight(area: readonly number[], reasons: readonly number[] = [], target: number | null = null): void {
+  /** Совет: область, на которую смотреть, причины, клетка, о которой вывод, и клетки, откуда цифры исключены. */
+  highlight(area: readonly number[], reasons: readonly number[] = [], target: number | null = null, cut: readonly number[] = []): void {
     this.cells.forEach((element, cell) => {
       element.classList.toggle('area', area.includes(cell));
       element.classList.toggle('look', reasons.includes(cell));
       element.classList.toggle('target', cell === target);
+      element.classList.toggle('cut', cut.includes(cell));
     });
     this.element.classList.toggle('hinting', area.length + reasons.length > 0 || target !== null);
   }

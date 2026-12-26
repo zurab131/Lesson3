@@ -1,9 +1,27 @@
+import type { Clearing } from '../engine/logic';
+import type { Mode } from '../levels';
 import type { Language } from '../state/settings';
 
 const ru = {
   title: 'Судоку',
   tagline: 'Часовая мастерская',
   continue: 'Продолжить',
+  play: 'Играть',
+  chooseTier: 'Ваш уровень',
+  tiers: ['Начинающий', 'Ученик', 'Стандартный', 'Мастер', 'Мега'],
+  tierHints: [
+    'Больше половины цифр уже стоит. Хорошо для первого раза.',
+    'Простые ходы, но пустых клеток больше.',
+    'Цифр мало, нужны внимание и заметки.',
+    'Пары и тройки цифр. Без заметок трудно.',
+    'Самые трудные приёмы. Для тех, кто решает давно.',
+  ],
+  tierRules: 'На каждое поле три ошибки и три совета, дальше — за просмотр рекламы.',
+  solvedCount: 'Решено:',
+  bestTime: 'лучшее время',
+  solved: 'Поле решено!',
+  otherField: 'Другое поле',
+  otherFieldAsk: 'Взять другое поле?',
   journey: 'Путешествие',
   settings: 'Настройки',
   help: 'Как играть',
@@ -56,6 +74,26 @@ const ru = {
   hintLookRow: 'Посмотрите на этот ряд.',
   hintLookColumn: 'Посмотрите на этот столбец.',
   hintLookCell: 'Посмотрите на эту клетку.',
+  hintLookCells: 'Посмотрите на эти клетки.',
+  and: 'и',
+  further: 'Дальше',
+  boxToRow: 'В этом блоке % стоит только в этом ряду. В клетках с пунктиром % нет.',
+  boxToColumn: 'В этом блоке % стоит только в этом столбце. В клетках с пунктиром % нет.',
+  rowToBox: 'В этом ряду % стоит только в этом блоке. В клетках с пунктиром % нет.',
+  columnToBox: 'В этом столбце % стоит только в этом блоке. В клетках с пунктиром % нет.',
+  pair: 'Эти две клетки делят цифры %. В клетках с пунктиром их нет.',
+  triple: 'Эти три клетки делят цифры %. В клетках с пунктиром их нет.',
+  hiddenPair: 'Цифрам % остались только эти две клетки. Других цифр в них нет.',
+  hiddenTriple: 'Цифрам % остались только эти три клетки. Других цифр в них нет.',
+  rectangleRows: 'В этих двух рядах % стоит в одних и тех же столбцах. В клетках с пунктиром % нет.',
+  rectangleColumns: 'В этих двух столбцах % стоит в одних и тех же рядах. В клетках с пунктиром % нет.',
+  netRows: 'В этих трёх рядах % занимает три столбца. В клетках с пунктиром % нет.',
+  netColumns: 'В этих трёх столбцах % занимает три ряда. В клетках с пунктиром % нет.',
+  wing: 'При любой цифре в жёлтой клетке одна из двух других — %. В клетках с пунктиром % нет.',
+  nowSingle: 'Теперь в этой клетке может стоять только %.',
+  nowBox: 'Теперь в этом блоке для % осталось одно место.',
+  nowRow: 'Теперь в этом ряду для % осталось одно место.',
+  nowColumn: 'Теперь в этом столбце для % осталось одно место.',
   hintSingle: 'В этой клетке может стоять только %: остальные цифры уже есть рядом.',
   hintBox: 'В этом блоке для % осталось одно место.',
   hintRow: 'В этом ряду для % осталось одно место.',
@@ -100,7 +138,7 @@ const ru = {
   helpLock: 'Можно наоборот: подержите цифру, она закрепится. Теперь просто касайтесь клеток.',
   helpNotes: '«Заметки» — маленькие цифры для памяти. Лишние уберутся сами.',
   helpHearts: 'Три ошибки можно исправить. Четвёртую и пятую — за просмотр рекламы, после шестой уровень начнётся заново.',
-  helpHint: 'Не видите хода? «Совет» покажет, куда смотреть, и объяснит почему. Три совета на уровень, дальше — за просмотр рекламы.',
+  helpHint: 'Не видите хода? «Совет» покажет, куда смотреть, и объяснит почему. Три совета на поле, дальше — за просмотр рекламы.',
 };
 
 export type Strings = typeof ru;
@@ -109,6 +147,22 @@ const en: Strings = {
   title: 'Sudoku',
   tagline: 'The Clock Workshop',
   continue: 'Continue',
+  play: 'Play',
+  chooseTier: 'Your level',
+  tiers: ['Beginner', 'Learner', 'Standard', 'Master', 'Mega'],
+  tierHints: [
+    'More than half the digits are in place. Good for a first try.',
+    'Simple moves, but more empty cells.',
+    'Few digits: you need focus and notes.',
+    'Pairs and triples of digits. Hard without notes.',
+    'The hardest techniques. For seasoned solvers.',
+  ],
+  tierRules: 'Each board has three mistakes and three hints, then one more for each ad.',
+  solvedCount: 'Solved:',
+  bestTime: 'best time',
+  solved: 'Board solved!',
+  otherField: 'Another board',
+  otherFieldAsk: 'Take another board?',
   journey: 'Journey',
   settings: 'Settings',
   help: 'How to play',
@@ -161,6 +215,26 @@ const en: Strings = {
   hintLookRow: 'Look at this row.',
   hintLookColumn: 'Look at this column.',
   hintLookCell: 'Look at this cell.',
+  hintLookCells: 'Look at these cells.',
+  and: 'and',
+  further: 'Go on',
+  boxToRow: 'In this block, % fits only in this row. The dashed cells cannot be %.',
+  boxToColumn: 'In this block, % fits only in this column. The dashed cells cannot be %.',
+  rowToBox: 'In this row, % fits only in this block. The dashed cells cannot be %.',
+  columnToBox: 'In this column, % fits only in this block. The dashed cells cannot be %.',
+  pair: 'These two cells share %. The dashed cells cannot hold them.',
+  triple: 'These three cells share %. The dashed cells cannot hold them.',
+  hiddenPair: 'Only these two cells are left for %. They hold nothing else.',
+  hiddenTriple: 'Only these three cells are left for %. They hold nothing else.',
+  rectangleRows: 'In these two rows, % fits only in the same two columns. The dashed cells cannot be %.',
+  rectangleColumns: 'In these two columns, % fits only in the same two rows. The dashed cells cannot be %.',
+  netRows: 'In these three rows, % takes up three columns. The dashed cells cannot be %.',
+  netColumns: 'In these three columns, % takes up three rows. The dashed cells cannot be %.',
+  wing: 'Whatever the yellow cell is, one of the other two is %. The dashed cells cannot be %.',
+  nowSingle: 'Now only % can go in this cell.',
+  nowBox: 'Now there is one place for % in this block.',
+  nowRow: 'Now there is one place for % in this row.',
+  nowColumn: 'Now there is one place for % in this column.',
   hintSingle: 'Only % can go in this cell: all other digits are already nearby.',
   hintBox: 'There is only one place for % in this block.',
   hintRow: 'There is only one place for % in this row.',
@@ -205,7 +279,7 @@ const en: Strings = {
   helpLock: 'Or the other way round: hold a digit to lock it, then just tap cells.',
   helpNotes: 'Notes are small digits to help you remember. Extra ones clear themselves.',
   helpHearts: 'Three mistakes can be fixed. The fourth and fifth cost an ad each; after the sixth the level starts over.',
-  helpHint: 'No move in sight? A hint shows where to look and explains why. Three hints per level, then one for each ad you watch.',
+  helpHint: 'No move in sight? A hint shows where to look and explains why. Three hints per board, then one for each ad you watch.',
 };
 
 export const dictionaries = { ru, en };
@@ -219,4 +293,28 @@ export function formatTime(ms: number): string {
   const total = Math.floor(ms / 1000);
   const seconds = String(total % 60).padStart(2, '0');
   return `${Math.floor(total / 60)}:${seconds}`;
+}
+
+/** Как назвать партию: «Уровень 18» или «Мастер, 3». */
+export const modeName = (t: Strings, mode: Mode): string =>
+  mode.kind === 'level' ? `${t.level} ${mode.index + 1}` : `${t.tiers[mode.tier]}, ${mode.index + 1}`;
+
+/** Объясняет трудный приём одной-двумя фразами. */
+export function clearingText(t: Strings, { rule, digits, cells, unit }: Clearing): string {
+  const list = Array.from({ length: 9 }, (_, i) => i + 1).filter((n) => digits & (1 << n)).map(String);
+  const names = list.length > 1 ? `${list.slice(0, -1).join(', ')} ${t.and} ${list[list.length - 1]}` : list[0]!;
+  const across = Math.floor(cells[0]! / 9) === Math.floor(cells[1]! / 9);
+  const inRows = unit[1] === unit[0]! + 1;
+  const text = {
+    lockedBox: across ? t.boxToRow : t.boxToColumn,
+    lockedLine: inRows ? t.rowToBox : t.columnToBox,
+    pair: t.pair,
+    triple: t.triple,
+    hiddenPair: t.hiddenPair,
+    hiddenTriple: t.hiddenTriple,
+    rectangle: inRows ? t.rectangleRows : t.rectangleColumns,
+    net: inRows ? t.netRows : t.netColumns,
+    wing: t.wing,
+  }[rule];
+  return text.replace(/%/g, names);
 }

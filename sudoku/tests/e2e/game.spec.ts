@@ -1,5 +1,9 @@
 import { expect, test, type CDPSession, type Page } from '@playwright/test';
-import { LEVEL_COUNT, levelGame } from '../../src/levels';
+import { findReasoning } from '../../src/engine/logic';
+import { clearingText, dictionaries } from '../../src/i18n';
+import { freeGame, LEVEL_COUNT, levelGame, TIER_COUNT } from '../../src/levels';
+import { serializeGame } from '../../src/state/save';
+import { Session } from '../../src/state/session';
 
 const cell = (page: Page, n: number) => page.locator(`.board [data-cell="${n}"]`);
 const key = (page: Page, n: number) => page.locator(`.keypad [data-key="${n}"]`);
@@ -65,6 +69,32 @@ async function solve(page: Page, level: number, leave = 0) {
   for (const c of list.slice(0, list.length - leave)) await place(page, c, right(level, c));
 }
 
+const TIERS = ['Начинающий', 'Ученик', 'Стандартный', 'Мастер', 'Мега'];
+async function choose(page: Page, tier: number) {
+  await page.locator('.menu .button', { hasText: /^(Играть|Play)/ }).tap();
+  await page.locator('.tier').nth(tier).tap();
+}
+/** Партия «Меги», где следующий совет состоит хотя бы из трёх трудных выводов и один из них самый многословный. */
+function deepGame() {
+  let best = { length: 0, saved: '', index: 0, reasoning: findReasoning(freeGame(4, 0).givens)! };
+  for (let index = 0; index < 100; index++) {
+    const { givens } = freeGame(4, index);
+    const session = Session.start({ kind: 'free', tier: 4, index }, 'deep', () => 0);
+    const values = [...givens];
+    while (values.includes(0)) {
+      const reasoning = findReasoning(values)!;
+      const { clearings, move } = reasoning;
+      const length = Math.max(0, ...clearings.map((step) => clearingText(dictionaries.ru, step).length));
+      if (clearings.length >= 3 && length > best.length) best = { length, saved: serializeGame(session.snapshot()), index, reasoning };
+      values[move.cell] = move.digit;
+      session.dispatch({ type: 'place', cell: move.cell, digit: move.digit });
+    }
+  }
+  return best;
+}
+const DEEP = deepGame();
+const caption = (page: Page) => page.locator('.caption');
+
 let problems: string[] = [];
 test.beforeEach(async ({ page }, info) => {
   problems = [];
@@ -125,6 +155,93 @@ test('последний уровень не ведёт в пустоту', asyn
   await expect(page.getByRole('heading', { name: 'Все уровни пройдены!' })).toBeVisible();
   await page.locator('.result .primary').tap();
   await expect(page.locator('.level.done')).toHaveCount(LEVEL_COUNT);
+});
+
+test('с первого запуска открыты все пять трудностей, и каждая даёт своё поле', async ({ page }) => {
+  await page.goto('/');
+  for (let tier = 0; tier < TIER_COUNT; tier++) {
+    await choose(page, tier);
+    if (tier > 0) await button(page, 'Начать').tap();
+    await expect(caption(page)).toHaveText(`${TIERS[tier]}, 1`);
+    await expect(page.locator('.cell.given')).toHaveCount(freeGame(tier, 0).givens.filter(Boolean).length);
+    await expect(page.getByLabel('Сердечки: 3')).toBeVisible();
+    await expect(key(page, HINT)).toHaveAttribute('aria-label', /осталось 3/);
+    const c = freeGame(tier, 0).givens.indexOf(0);
+    await place(page, c, freeGame(tier, 0).solution[c]!);
+    await button(page, 'Назад').tap();
+  }
+  await expect(page.locator('.menu .button', { hasText: /^Играть/ })).toContainText('Мега');
+  await expect(page.locator('.menu .primary')).toContainText('Мега, 1');
+});
+
+test('поле «Начинающего» решается, успех записан, следующее другое', async ({ page }) => {
+  await page.goto('/');
+  await choose(page, 0);
+  const { givens, solution } = freeGame(0, 0);
+  for (const [c, v] of givens.entries()) if (!v) await place(page, c, solution[c]!);
+  await expect(page.getByRole('heading', { name: 'Поле решено!' })).toBeVisible({ timeout: 4000 });
+  expect((await saved(page, 'free')).tiers[0]).toMatchObject({ next: 1, solved: 1, bestMs: expect.any(Number) });
+  expect(await saved(page, 'progress')).toBeNull();
+  await button(page, 'Дальше').tap();
+  await expect(caption(page)).toHaveText('Начинающий, 2');
+  await page.locator('.pause').tap();
+  await button(page, 'На главный').tap();
+  await page.locator('.menu .button', { hasText: /^Играть/ }).tap();
+  await expect(page.locator('.tier').first()).toContainText('Решено: 1');
+});
+
+test('«Мега»: четвёртая и пятая ошибки за рекламу, шестая заканчивает игру', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto('/');
+  await choose(page, 4);
+  const { givens, solution } = freeGame(4, 0);
+  const list = givens.flatMap((v, c) => (v ? [] : [c]));
+  const miss = (c: number) => place(page, c, (solution[c]! % 9) + 1);
+  for (const c of list.slice(0, 3)) await miss(c);
+  await expect(page.locator('.stuck')).toHaveCount(0);
+  for (const c of list.slice(3, 5)) {
+    await miss(c);
+    await expect(page.locator('.stuck')).toBeVisible();
+    await watchAd(page);
+    await expect(page.locator('.stuck')).toHaveCount(0);
+  }
+  await miss(list[5]!);
+  await expect(page.locator('.result')).toBeVisible();
+  expect(await saved(page, 'free')).toMatchObject({ last: 4 });
+});
+
+test('трудный совет ведёт по шагам до цифры, партия переживает перезапуск', async ({ page }) => {
+  await page.goto('/');
+  await put(page, { game: DEEP.saved });
+  await page.reload();
+  await page.locator('.menu .primary').tap();
+  await expect(caption(page)).toHaveText(`Мега, ${DEEP.index + 1}`);
+  const { clearings, move } = DEEP.reasoning;
+  await key(page, HINT).tap();
+  await expect(page.locator('.advice')).toContainText('Посмотрите на эти клетки');
+  await button(page, 'Почему?').tap();
+  for (const step of clearings) {
+    for (const [c] of step.removed.filter(([c]) => !step.cells.includes(c))) await expect(cell(page, c)).toHaveClass(/cut/);
+    await button(page, 'Дальше').tap();
+  }
+  await expect(page.locator('.advice')).toContainText(/Теперь в/);
+  await expect(page.locator('.cell.cut')).toHaveCount(0);
+  await page.locator('.advice .primary').tap();
+  await expect(cell(page, move.cell)).toHaveAttribute('aria-label', new RegExp(`: ${move.digit}, ваша`));
+  await page.reload();
+  await page.locator('.menu .primary').tap();
+  await expect(cell(page, move.cell)).toHaveAttribute('aria-label', new RegExp(`: ${move.digit}, ваша`));
+  await expect(caption(page)).toHaveText(`Мега, ${DEEP.index + 1}`);
+});
+
+test('«Другое поле» спрашивает и даёт следующее той же трудности', async ({ page }) => {
+  await page.goto('/');
+  await choose(page, 3);
+  await page.locator('.pause').tap();
+  await button(page, 'Другое поле').tap();
+  await button(page, 'Начать').tap();
+  await expect(caption(page)).toHaveText('Мастер, 2');
+  expect((await saved(page, 'free')).tiers[3]).toEqual({ next: 1, solved: 0, bestMs: null });
 });
 
 test('данная цифра не меняется, верная тоже', async ({ page }) => {
@@ -486,6 +603,9 @@ test('на английских экранах нет русского', async (
   await clean();
   await button(page, 'How to play').tap();
   await clean();
+  await page.locator('.sheet .button, .sheet .icon-button').last().tap();
+  await page.locator('.menu .button', { hasText: /^Play/ }).tap();
+  await clean();
 });
 
 test('«Меньше движения» выключает эффекты и заставку-движение', async ({ page }) => {
@@ -505,6 +625,10 @@ test('в «Контрастном» эффектов и рисунков нет'
 
 test('без сети игра идёт как обычно', async ({ page, context }) => {
   await page.goto('/');
+  // Игра запущена целиком, со шрифтами. В телефоне все файлы лежат внутри приложения.
+  await expect(button(page, /Путешествие/)).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
   await context.setOffline(true);
   await enter(page, 0);
   await solve(page, 0);
@@ -555,7 +679,7 @@ for (const [width, height] of SIZES) {
         }, zoom);
       }
       await page.goto('/');
-      await put(page, { progress: passed(16) });
+      await put(page, { progress: passed(16), game: DEEP.saved });
       await page.reload();
       await expect(page.locator('.splash')).toHaveCount(0);
       await fits(page, true);
@@ -563,6 +687,31 @@ for (const [width, height] of SIZES) {
       await page.waitForTimeout(200);
       await fits(page, true);
       await button(page, 'Закрыть').tap();
+      await page.locator('.menu .button', { hasText: /^Играть/ }).tap();
+      await page.waitForTimeout(200);
+      await fits(page, true);
+      await page.locator('.tier').nth(4).tap();
+      await expect(caption(page)).toHaveText(`Мега, ${DEEP.index + 1}`);
+      // Самый длинный совет не сдвигает поле и ничего не закрывает.
+      const still = (await page.locator('.board').boundingBox())!.y;
+      await key(page, HINT).tap();
+      for (let i = 0; i < 40; i++) {
+        // Панель совета выезжает.
+        await page.waitForTimeout(220);
+        await fits(page, false);
+        const top = (await page.locator('.board').boundingBox())!;
+        expect(top.y).toBeCloseTo(still, 0);
+        const advice = (await page.locator('.advice').boundingBox())!;
+        if (height > 480) expect(advice.y).toBeGreaterThanOrEqual(top.y + top.height - 1);
+        expect(advice.y + advice.height).toBeLessThanOrEqual(height + 0.5);
+        const next = page.locator('.advice .primary');
+        if ((await next.textContent())?.startsWith('Поставить')) break;
+        await next.tap();
+      }
+      await page.locator('.advice .quiet').tap();
+      await button(page, 'Назад').tap();
+      await page.evaluate(() => localStorage.removeItem('CapacitorStorage.game'));
+      await page.reload();
       for (const level of [0, 5, 16]) {
         await enter(page, level);
         await fits(page, false);
