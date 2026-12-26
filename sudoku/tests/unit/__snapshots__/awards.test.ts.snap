@@ -1,0 +1,21 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`задача дня > выпущенная задача не меняется 1`] = `
+{
+  "firstCell": 31,
+  "mines": [
+    5,
+    9,
+    16,
+    24,
+    37,
+    43,
+    46,
+    59,
+    63,
+    64,
+    67,
+    73,
+  ],
+}
+`;
