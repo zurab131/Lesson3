@@ -10,3 +10,4 @@ playwright-report/
 *.jks
 .env*
 dist-tools/
+docs/screenshots/*.mp4

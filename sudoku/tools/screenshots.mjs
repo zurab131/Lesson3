@@ -1,115 +1,128 @@
-// Снимки всех экранов в docs/screenshots. Нужна сборка: vite build --mode e2e --outDir dist-e2e
+// Снимки экранов и видео эффектов в docs/screenshots.
+// Запуск: npm run build && node tools/screenshots.mjs            (снимки)
+//         npm run build && node tools/screenshots.mjs video      (видео, нужен ffmpeg)
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { chromium } from '@playwright/test';
 import { preview } from 'vite';
-import { mkdirSync } from 'node:fs';
 
 const out = 'docs/screenshots';
 mkdirSync(out, { recursive: true });
-const server = await preview({ build: { outDir: 'dist-e2e' }, preview: { port: 4180, strictPort: true } });
+const server = await preview({ preview: { port: 4180, strictPort: true } });
+const url = 'http://localhost:4180/';
 const browser = await chromium.launch();
+const progress = Object.fromEntries(Array.from({ length: 17 }, (_, i) => [i, { bestMs: 60000, clean: i % 4 !== 1 }]));
 
-await Promise.all(['ru', 'en'].map(async (locale) => {
+async function phone(theme, locale, sharp = false) {
   const context = await browser.newContext({
-    viewport: { width: 393, height: 780 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale,
+    viewport: sharp ? { width: 786, height: 1560 } : { width: 393, height: 780 },
+    deviceScaleFactor: sharp ? 1 : 2, isMobile: true, hasTouch: true, locale,
   });
   const page = await context.newPage();
-  const shot = async (name) => {
-    await page.waitForTimeout(500);
-    await page.screenshot({ path: `${out}/${locale}-${name}.png` });
-  };
-  const cell = (n) => page.locator(`.board [data-cell="${n}"]`);
-  // Седьмая с конца — «Путешествие»: сверху может быть ещё «Продолжить».
-  const menu = (n) => page.locator(`.home .button >> nth=${n - 7}`);
-  const back = () => page.locator('.bar .icon-button').first().tap();
-  const hint = page.locator('.hint-button');
-  const go = page.locator('.advice .primary');
-  const put = (values) =>
-    page.evaluate((all) => {
-      for (const [key, value] of Object.entries(all)) localStorage.setItem(`CapacitorStorage.${key}`, JSON.stringify(value));
-    }, values);
-  const url = 'http://localhost:4180/?seed=e2e-1&today=2026-12-26';
-  const result = (i) => ({ bestMs: 60000, clean: i % 3 !== 1 });
+  // Видео снимается в точках страницы. Чтобы оно было чётким, экран вдвое больше, а страница по-прежнему 393.
+  if (sharp) {
+    await page.route(url, async (route) => {
+      const response = await route.fetch();
+      const body = (await response.text()).replace('width=device-width, initial-scale=1, maximum-scale=1', 'width=393');
+      await route.fulfill({ response, body });
+    });
+  }
+  await page.goto(url);
+  await page.evaluate((all) => {
+    for (const [key, value] of Object.entries(all)) localStorage.setItem(`CapacitorStorage.${key}`, JSON.stringify(value));
+  }, { settings: { theme }, progress });
+  await page.reload();
+  await page.waitForSelector('.splash', { state: 'detached' });
+  return page;
+}
+const go = (page) => page.locator('.advice .primary');
+const hint = (page) => page.locator('[data-key="12"]');
+/** Ходы по советам: так снимку не нужно знать решение. */
+async function moves(page, count) {
+  for (let i = 0; i < count; i++) {
+    if (await page.locator('.finishing, .result').count()) return;
+    await hint(page).tap();
+    await go(page).tap();
+    await go(page).tap();
+  }
+}
 
-  await page.goto(url);
-  await put({
-    progress: Object.fromEntries([0, 1, 2, 3, 4, 5, 6, 7, 8, 10].map((i) => [i, result(i)])),
-    daily: Object.fromEntries([19, 21, 22, 24, 25].map((d) => [`2026-12-${d}`, result(d)])),
-    awards: {
-      wins: 48, streak: 4, bestStreak: 6, best: { easy: 41000, medium: 96000 }, lastDay: '2026-12-25', days: 5, bestDays: 5,
-      playMs: 14400000, bestSittingMs: 1500000, tiers: { easy: 2, medium: 1, wins: 1, streak: 1, days: 1, daily: 1, sitting: 1, hours: 1 },
-    },
+async function shots(theme, locale) {
+  const page = await phone(theme, locale);
+  const shot = async (name) => {
+    await page.waitForTimeout(350);
+    await page.screenshot({ path: `${out}/${theme}-${locale.slice(0, 2)}-${name}.png` });
+  };
+  await shot('1-home');
+  await page.locator('.menu .primary').tap();
+  await shot('2-levels');
+  await page.locator('.level.next').tap();
+  await moves(page, 9);
+  await page.locator('[data-key="11"]').tap();
+  const empty = await page.locator('.board .cell:not(.given):not(.own)').evaluateAll((l) => l.map((e) => e.dataset.cell));
+  for (const [i, cell] of empty.slice(0, 3).entries()) {
+    await page.locator(`[data-cell="${cell}"]`).tap();
+    for (const n of [1, 4 + i, 8]) await page.locator(`[data-key="${n}"]`).tap();
+  }
+  await page.locator('[data-key="11"]').tap();
+  await page.waitForTimeout(2700);
+  await shot('3-board');
+  await hint(page).tap();
+  await go(page).tap();
+  await shot('4-hint');
+  await go(page).tap();
+  await page.locator('.pause').tap();
+  await shot('5-pause');
+  await page.locator('.panel .button').nth(3).tap();
+  await shot('6-settings');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await moves(page, 60);
+  await page.waitForSelector('.result');
+  await page.waitForTimeout(1600);
+  await shot('7-result');
+  await page.context().close();
+}
+
+async function video() {
+  const page = await phone('dark', 'ru-RU', true);
+  await page.locator('.menu .primary').tap();
+  await page.locator('.level').nth(6).tap();
+  const cdp = await page.context().newCDPSession(page);
+  const folder = mkdtempSync(join(tmpdir(), 'frames-'));
+  const frames = [];
+  cdp.on('Page.screencastFrame', ({ data, metadata, sessionId }) => {
+    const file = join(folder, `${frames.length}.jpg`);
+    writeFileSync(file, Buffer.from(data, 'base64'));
+    frames.push({ file, at: metadata.timestamp });
+    cdp.send('Page.screencastFrameAck', { sessionId }).catch(() => undefined);
   });
-  await page.goto(url);
-  await shot('01-home');
-  await menu(1).tap();
-  await shot('02-daily');
-  await back();
-  await menu(2).tap();
-  await shot('03-free');
-  await page.locator('.panel .quiet').tap();
-  await menu(3).tap();
-  await shot('04-album');
-  await back();
-  await menu(4).tap();
-  await shot('05-medals');
-  await back();
-  await menu(5).tap();
-  await shot('06-settings');
-  await page.locator('.panel > .button').tap();
-  await menu(6).tap();
-  await shot('07-help');
-  await page.locator('.panel > .button').tap();
-  await menu(0).tap();
-  await shot('08-journey');
-  await page.locator('.level').nth(9).tap();
-  // Первый ход туда, где у этих уровней пустая область.
-  await cell(70).tap();
-  await page.waitForTimeout(1800);
-  await shot('09-level');
-  await hint.tap();
-  await go.tap();
-  await shot('10-hint');
-  await go.tap();
-  while (!(await page.locator('.result, .finishing').first().isVisible())) {
-    await hint.tap();
-    await go.tap();
-    await go.tap();
+  await moves(page, 11);
+  await page.waitForTimeout(1500);
+  await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 92, maxWidth: 786, maxHeight: 1560 });
+  while (!(await page.locator('.finishing, .result').count())) {
+    await hint(page).tap();
+    await page.waitForTimeout(250);
+    await go(page).tap();
+    await page.waitForTimeout(450);
+    await go(page).tap();
+    await page.waitForTimeout(1100);
   }
-  await page.waitForTimeout(1800);
-  await shot('11-level-won');
-  await page.locator('.result .primary').tap();
-  await page.waitForTimeout(800);
-  await shot('12-capsule');
-  await page.locator('.capsule .primary').tap();
-  await page.locator('.level').nth(11).tap();
-  await cell(9).tap();
-  await page.waitForTimeout(1800);
-  const mines = await page.evaluate(() => JSON.parse(localStorage.getItem('CapacitorStorage.game')).mines);
-  await cell(mines[0]).tap();
-  await shot('13-lost');
-  for (const theme of ['light', 'contrast', 'soft']) {
-    await put({ settings: { theme }, game: '' });
-    await page.goto(url);
-    await shot(`14-${theme}-home`);
-    await menu(0).tap();
-    await shot(`15-${theme}-journey`);
-    await back();
-    await menu(4).tap();
-    await shot(`16-${theme}-medals`);
-    await back();
-    await menu(2).tap();
-    await page.locator('.panel .button').nth(2).tap();
-    // Если прошлая партия не закончена, игра переспросит.
-    if (!(await page.locator('.board').isVisible())) await page.locator('.panel .primary').last().tap();
-    await cell(40).tap();
-    for (let i = 0; i < 12; i++) {
-      await hint.tap();
-      await go.tap();
-      await go.tap();
-    }
-    await shot(`17-${theme}-hard`);
-  }
-  await context.close();
-}));
+  await page.waitForTimeout(3200);
+  await cdp.send('Page.stopScreencast');
+  const list = frames.map(({ file, at }, i) => `file '${file}'\nduration ${Math.max(0.01, (frames[i + 1]?.at ?? at + 0.5) - at).toFixed(4)}`);
+  writeFileSync(join(folder, 'list.txt'), list.join('\n'));
+  execFileSync('ffmpeg', [
+    '-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', join(folder, 'list.txt'),
+    '-vf', 'fps=30,format=yuv420p', '-c:v', 'libx264', '-crf', '20', '-movflags', '+faststart', `${out}/effects.mp4`,
+  ]);
+  rmSync(folder, { recursive: true });
+  console.log(`кадров: ${frames.length}`);
+}
+
+if (process.argv[2] === 'video') await video();
+else await Promise.all([shots('dark', 'ru-RU'), shots('light', 'ru-RU'), shots('soft', 'en-US'), shots('contrast', 'ru-RU')]);
 await browser.close();
 await server.close();
