@@ -1,5 +1,6 @@
 import * as fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
+import { statusOf } from '../../src/engine/game';
 import { LEVEL_COUNT, levelGame, TIER_COUNT, type Mode } from '../../src/levels';
 import { QueuedWriter } from '../../src/platform/storage';
 import { parseFree, recordFree, skipFree } from '../../src/state/free';
@@ -170,16 +171,43 @@ describe('партия', () => {
     expect(round(session)).toEqual(session.snapshot());
   });
 
-  it('пока игрок решает о четвёртой ошибке, время стоит', () => {
+  it('пока игрок решает о третьей ошибке, время стоит', () => {
     const { clock, pass } = fakeClock();
     const session = Session.start(level(20), 'id', clock);
     session.resume();
-    for (let i = 0; i < 4; i++) session.dispatch({ type: 'place', cell: blank(20, i), digit: (session.game.solution[blank(20, i)]! % 9) + 1 });
+    for (let i = 0; i < 3; i++) session.dispatch({ type: 'place', cell: blank(20, i), digit: (session.game.solution[blank(20, i)]! % 9) + 1 });
     pass(1000);
     expect([session.status, session.isInProgress, session.elapsedMs]).toEqual(['stuck', true, 0]);
     session.forgive();
     pass(1000);
     expect([session.status, session.elapsedMs]).toEqual(['playing', 1000]);
+  });
+
+  it('отказ от рекламы заканчивает игру, до третьей ошибки отказаться нельзя', () => {
+    const session = Session.start(level(20), 'id', () => 0);
+    for (let i = 0; i < 3; i++) {
+      session.giveUp();
+      expect(session.isFinished).toBe(false);
+      session.dispatch({ type: 'place', cell: blank(20, i), digit: (session.game.solution[blank(20, i)]! % 9) + 1 });
+    }
+    session.giveUp();
+    expect([session.status, session.isInProgress]).toEqual(['lost', false]);
+  });
+
+  it('прежняя партия с ошибками не просит рекламу второй раз', () => {
+    // Раньше: три ошибки бесплатно, на четвёртой и пятой выбор.
+    for (const [mistakes, extra, status] of [[2, 0, 'playing'], [3, 0, 'playing'], [4, 0, 'stuck'], [4, 1, 'playing'], [5, 1, 'stuck'], [5, 2, 'playing']] as const) {
+      const session = Session.start(level(25), 'id', () => 0);
+      for (let i = 0; i < mistakes; i++) {
+        const cell = blank(25, i);
+        session.dispatch({ type: 'place', cell, digit: (session.game.solution[cell]! % 9) + 1 });
+        session.forgive();
+      }
+      for (const v of [1, 2]) {
+        const old = parseGame(JSON.stringify({ ...(JSON.parse(serializeGame(session.snapshot())) as object), v, extra }));
+        expect(statusOf(old!.game), `${mistakes} и ${extra}`).toBe(status);
+      }
+    }
   });
 
   it('нетронутая партия начатой не считается', () => {

@@ -237,10 +237,10 @@ export class GameScreen {
     else if (session.status === 'stuck') this.offerChance();
   }
 
-  /** Бесплатные ошибки кончились: ещё одна за рекламу или уровень заново. */
+  /** Сердечки кончились: ещё одна попытка за рекламу или конец игры. */
   private offerChance(): void {
     const { text: t, session, on } = this;
-    const message = session.game.extra === 0 ? t.fourthMistake : t.fifthMistake;
+    const message = [t.thirdMistake, t.fourthMistake, t.fifthMistake][session.game.extra]!;
     const watch = async () => {
       if (!(await on.watchAd())) return;
       session.forgive();
@@ -248,7 +248,13 @@ export class GameScreen {
       this.render();
       on.changed();
     };
-    const panel = this.panel('stuck', message, h('button', { class: 'button quiet', onclick: on.again }, t.startOver), this.adButton(watch));
+    const end = () => {
+      session.giveUp();
+      on.cue('over');
+      on.changed();
+      this.finish();
+    };
+    const panel = this.panel('stuck', message, h('button', { class: 'button quiet', onclick: end }, t.giveUp), this.adButton(watch));
     this.guard(panel);
   }
 

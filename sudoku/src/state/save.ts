@@ -3,8 +3,8 @@ import { allDigits, formatGrid, parseGrid } from '../engine/grid';
 import { FREE_HINTS } from './session';
 import { LEVEL_COUNT, modeGame, TIER_COUNT, type Mode } from '../levels';
 
-/** Вторая версия добавила партии выбранной трудности. Записи первой читаются как прежде. */
-export const SAVE_VERSION = 2;
+/** Вторая версия добавила партии выбранной трудности. Третья — предложение рекламы уже на третьей ошибке. Прежние записи читаются. */
+export const SAVE_VERSION = 3;
 
 export interface SavedGame {
   game: Game;
@@ -63,7 +63,7 @@ function validate(raw: unknown): SavedGame | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const s = raw as Record<string, unknown>;
   const mode = parseMode(s.mode);
-  if ((s.v !== 1 && s.v !== SAVE_VERSION) || typeof s.id !== 'string' || !mode) return null;
+  if (!isCount(s.v) || s.v < 1 || s.v > SAVE_VERSION || typeof s.id !== 'string' || !mode) return null;
 
   const fresh = modeGame(mode);
   const { shape, givens, solution } = fresh;
@@ -104,9 +104,11 @@ function validate(raw: unknown): SavedGame | null {
     Boolean(seen.add(m.join()));
   if (!s.mistakes.every(isMistake)) return null;
   // Прощают только ту ошибку, на которой игра остановилась, поэтому числа связаны.
-  const { extra } = s;
-  const beyond = Math.max(0, s.mistakes.length - HEARTS);
-  if (!isCount(extra) || extra > MAX_EXTRA || (extra !== beyond && extra !== beyond - 1)) return null;
+  if (!isCount(s.extra)) return null;
+  // Раньше третья ошибка рекламы не требовала: в старых записях она считается прощённой.
+  const extra = s.extra + (s.v < 3 && s.mistakes.length >= HEARTS ? 1 : 0);
+  const beyond = Math.max(0, s.mistakes.length - HEARTS + 1);
+  if (extra > MAX_EXTRA || (extra !== beyond && extra !== beyond - 1)) return null;
   // Каждая ошибка на поле должна быть и в списке ошибок.
   if (!values.every((value, cell) => value === 0 || value === solution[cell] || seen.has(`${cell},${value}`))) return null;
 

@@ -1,12 +1,12 @@
 import { bit, shapeOf, type Shape } from './grid';
 import { candidates, findSolutions } from './solver';
 
-/** `stuck` — бесплатные ошибки кончились, игрок решает: ещё одна возможность или заново. */
+/** `stuck` — сердечки кончились, игрок решает: ещё одна попытка за рекламу или конец игры. */
 export type Status = 'playing' | 'stuck' | 'won' | 'lost';
-/** Три ошибки можно исправить бесплатно. */
+/** Третья ошибка забирает последнее сердечко и останавливает игру. */
 export const HEARTS = 3;
-/** Ещё две, четвёртую и пятую, прощает просмотр рекламы. Шестая заканчивает игру. */
-export const MAX_EXTRA = 2;
+/** Третью, четвёртую и пятую ошибку прощает просмотр рекламы. Шестая заканчивает игру. */
+export const MAX_EXTRA = 3;
 
 /** Какой была клетка до хода. */
 export type Before = readonly [cell: number, value: number, notes: number];
@@ -22,7 +22,7 @@ export interface Game {
   readonly history: readonly Step[];
   /** Сделанные ошибки: клетка и цифра. Одна и та же считается один раз. */
   readonly mistakes: readonly (readonly [cell: number, digit: number])[];
-  /** Сколько ошибок сверх трёх уже прощено. */
+  /** Сколько раз игра продолжена за рекламу. */
   readonly extra: number;
 }
 
@@ -44,8 +44,8 @@ export function newGame(givens: readonly number[]): Game {
 export const heartsLeft = (game: Game): number => Math.max(0, HEARTS - game.mistakes.length);
 
 export function statusOf(game: Game): Status {
-  if (game.mistakes.length > HEARTS + MAX_EXTRA) return 'lost';
-  if (game.mistakes.length > HEARTS + game.extra) return 'stuck';
+  if (game.mistakes.length >= HEARTS + MAX_EXTRA) return 'lost';
+  if (game.mistakes.length >= HEARTS + game.extra) return 'stuck';
   return game.values.every((value, cell) => value === game.solution[cell]) ? 'won' : 'playing';
 }
 

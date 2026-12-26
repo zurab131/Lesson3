@@ -190,16 +190,16 @@ test('поле «Начинающего» решается, успех запи�
   await expect(page.locator('.tier').first()).toContainText('Решено: 1');
 });
 
-test('«Мега»: четвёртая и пятая ошибки за рекламу, шестая заканчивает игру', async ({ page }) => {
+test('«Мега»: третья, четвёртая и пятая ошибки за рекламу, шестая заканчивает игру', async ({ page }) => {
   test.setTimeout(60_000);
   await page.goto('/');
   await choose(page, 4);
   const { givens, solution } = freeGame(4, 0);
   const list = givens.flatMap((v, c) => (v ? [] : [c]));
   const miss = (c: number) => place(page, c, (solution[c]! % 9) + 1);
-  for (const c of list.slice(0, 3)) await miss(c);
+  for (const c of list.slice(0, 2)) await miss(c);
   await expect(page.locator('.stuck')).toHaveCount(0);
-  for (const c of list.slice(3, 5)) {
+  for (const c of list.slice(2, 5)) {
     await miss(c);
     await expect(page.locator('.stuck')).toBeVisible();
     await watchAd(page);
@@ -320,12 +320,16 @@ async function watchAd(page: Page) {
   await reward(page).tap();
 }
 
-test('четвёртая и пятая ошибки прощаются за рекламу, шестая заканчивает игру', async ({ page }) => {
+test('третья, четвёртая и пятая ошибки прощаются за рекламу, шестая заканчивает игру', async ({ page }) => {
   test.setTimeout(60_000);
   await open(page, 20);
   const list = blanks(20);
-  for (const c of list.slice(0, 4)) await place(page, c, wrong(20, c));
-  await expect(page.locator('.stuck')).toContainText('Четвёртая ошибка');
+  for (const c of list.slice(0, 2)) await place(page, c, wrong(20, c));
+  await expect(page.locator('.heart.spent')).toHaveCount(2);
+  await expect(page.locator('.stuck')).toHaveCount(0);
+  await place(page, list[2]!, wrong(20, list[2]!));
+  await expect(page.locator('.heart.spent')).toHaveCount(3);
+  await expect(page.locator('.stuck')).toContainText('Третья ошибка');
   // Поле не слушается, пока выбор не сделан; недосмотренная реклама ничего не даёт.
   await cell(page, list[5]!).tap();
   await expect(page.locator('.stuck')).toBeVisible();
@@ -336,6 +340,9 @@ test('четвёртая и пятая ошибки прощаются за ре
   // Выбор переживает перезапуск игры.
   await page.reload();
   await button(page, 'Продолжить Уровень 21').tap();
+  await expect(page.locator('.stuck')).toContainText('Третья ошибка');
+  await watchAd(page);
+  await place(page, list[3]!, wrong(20, list[3]!));
   await expect(page.locator('.stuck')).toContainText('Четвёртая ошибка');
   await watchAd(page);
   await place(page, list[4]!, wrong(20, list[4]!));
@@ -351,11 +358,15 @@ test('четвёртая и пятая ошибки прощаются за ре
   await expect(page.locator('.board .given')).toHaveCount(levelGame(20).givens.filter(Boolean).length);
 });
 
-test('после четвёртой ошибки можно начать заново без рекламы', async ({ page }) => {
+test('отказ от рекламы на третьей ошибке заканчивает игру', async ({ page }) => {
   await open(page, 20);
-  for (const c of blanks(20).slice(0, 4)) await place(page, c, wrong(20, c));
+  for (const c of blanks(20).slice(0, 3)) await place(page, c, wrong(20, c));
   await page.waitForTimeout(450);
-  await button(page, 'Заново').tap();
+  await button(page, 'Закончить').tap();
+  await expect(page.getByRole('heading', { name: 'Игра окончена' })).toBeVisible();
+  expect(await saved(page, 'game')).toBeNull();
+  await page.waitForTimeout(450);
+  await button(page, 'Ещё раз').tap();
   await expect(page.locator('.heart.spent')).toHaveCount(0);
   await expect(page.locator('.board .own')).toHaveCount(0);
 });
@@ -588,7 +599,7 @@ test('на английских экранах нет русского', async (
   await key(page, HINT).tap();
   await clean();
   await page.locator('.advice .quiet').tap();
-  for (const c of blanks(20).slice(1, 4)) await place(page, c, wrong(20, c));
+  for (const c of blanks(20).slice(1, 3)) await place(page, c, wrong(20, c));
   await clean();
   await page.waitForTimeout(450);
   await button(page, 'Watch').tap();
@@ -723,7 +734,7 @@ for (const [width, height] of SIZES) {
           await page.waitForTimeout(200);
           await fits(page, false);
           await page.locator('.advice .quiet').tap();
-          for (const c of blanks(16).slice(1, 4)) await place(page, c, wrong(16, c));
+          for (const c of blanks(16).slice(1, 3)) await place(page, c, wrong(16, c));
           await expect(page.locator('.stuck')).toBeVisible();
           await page.waitForTimeout(450);
           await fits(page, false);

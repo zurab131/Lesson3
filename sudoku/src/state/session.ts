@@ -28,6 +28,7 @@ export type Clock = () => number;
 /** Одна партия вместе с её временем. Единственное место, где меняется состояние игры. */
 export class Session {
   private runningSince: number | null = null;
+  private declined = false;
   private paused = false;
 
   private constructor(
@@ -71,7 +72,7 @@ export class Session {
   }
 
   get status(): Status {
-    return statusOf(this.current);
+    return this.declined ? 'lost' : statusOf(this.current);
   }
 
   get hintsLeft(): number {
@@ -147,6 +148,11 @@ export class Session {
   forgive(): void {
     this.current = forgive(this.current);
     this.syncTimer();
+  }
+
+  /** Игрок отказался от рекламы: игра окончена. */
+  giveUp(): void {
+    if (this.status === 'stuck') this.declined = true;
   }
 
   /** Поле показано. Дальше время идёт: над судоку думают и до первого хода. */
