@@ -3,54 +3,35 @@ import { Capacitor, registerPlugin, SystemBars, SystemBarsStyle } from '@capacit
 import { DeviceFeedback } from './platform/feedback';
 import { deviceLifecycle } from './platform/lifecycle';
 import { deviceStore } from './platform/storage';
-import { MinesweeperApp } from './ui/app';
+import { SudokuApp } from './ui/app';
 
-function randomSeed(): string {
+/** Метка партии. */
+function randomId(): string {
   const parts = crypto.getRandomValues(new Uint32Array(3));
   return Array.from(parts, (n) => n.toString(36)).join('-');
 }
 
-/** Известный расклад нужен только автотестам; из обычной сборки ветка вырезается. */
-function createSeed(): string {
-  if (import.meta.env.MODE === 'e2e') {
-    const seed = new URLSearchParams(location.search).get('seed');
-    if (seed) return seed;
-  }
-  return randomSeed();
-}
+const Frame = registerPlugin<{ setColor(options: { color: string; dark: boolean }): Promise<void> }>('Frame');
 
-/** Дату тоже можно задать только в сборке для автотестов. */
-function now(): Date {
-  if (import.meta.env.MODE === 'e2e') {
-    const today = new URLSearchParams(location.search).get('today');
-    if (today) return new Date(`${today}T12:00:00`);
-  }
-  return new Date();
-}
-
-const Frame = registerPlugin<{ setColor(options: { color: string }): Promise<void> }>('Frame');
-
-/** Полосы под часами и кнопками телефона повторяют цвет оформления. */
+/** Полосы под часами и кнопками телефона повторяют цвет оформления, следующая заставка тоже. */
 function setBars(color: string, dark: boolean): void {
   if (!Capacitor.isNativePlatform()) return;
   // Android не понимает короткую запись цвета вроде #fff.
   const full = color.replace(/^#(.)(.)(.)$/, '#$1$1$2$2$3$3');
   // Порядок важен: setStyle сбрасывает фон окна.
   SystemBars.setStyle({ style: dark ? SystemBarsStyle.Dark : SystemBarsStyle.Light })
-    .then(() => Frame.setColor({ color: full }))
+    .then(() => Frame.setColor({ color: full, dark }))
     .catch(() => undefined);
 }
 
-// Обе части шрифта нужны сразу, иначе счётчик мигнёт при первом показе.
-void document.fonts.load('600 1em "Unbounded"', '0Я').catch(() => undefined);
+// Шрифт заголовков нужен сразу, иначе название мигнёт при первом показе.
+void document.fonts.load('700 1em "Manrope"', 'CС').catch(() => undefined);
 
-void new MinesweeperApp(document.getElementById('app')!, {
+void new SudokuApp(document.getElementById('app')!, {
   store: deviceStore,
   feedback: new DeviceFeedback(),
   lifecycle: deviceLifecycle,
   clock: () => performance.now(),
-  createSeed,
-  createId: randomSeed,
-  now,
+  createId: randomId,
   setBars,
 }).start();

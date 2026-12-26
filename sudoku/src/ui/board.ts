@@ -1,21 +1,16 @@
-import { adjacentMines, isFinished, type Game } from '../engine/game';
+import { isGiven, isWrong, type Game } from '../engine/game';
+import { boxOf, columnOf, rowOf, type Shape } from '../engine/grid';
 import type { Strings } from '../i18n';
 import { clear, h } from './dom';
 import { attachGestures, type GestureHandlers } from './gestures';
-import { digit, icon } from './icons';
+import { digit, notes } from './icons';
 
-type Look = 'hidden' | 'flag' | 'mine' | 'exploded' | 'wrong' | `open-${number}`;
-
-function lookOf(game: Game, cell: number): Look {
-  if (cell === game.explodedCell) return 'exploded';
-  if (game.revealed.has(cell)) return `open-${adjacentMines(game, cell)}`;
-  const flagged = game.flagged.has(cell);
-  if (isFinished(game)) {
-    const mine = game.mines!.has(cell);
-    if (mine) return flagged || game.status === 'won' ? 'flag' : 'mine';
-    if (flagged) return 'wrong';
-  }
-  return flagged ? 'flag' : 'hidden';
+export interface Focus {
+  selected: number | null;
+  /** Такие цифры подсвечиваются на всём поле. */
+  digit: number;
+  /** Подсвечивать ли ряд, столбец, блок и такие же цифры. */
+  around: boolean;
 }
 
 export class BoardView {
@@ -23,18 +18,12 @@ export class BoardView {
   /** Прерывает начатое касание, например при уходе в паузу. */
   readonly cancelGesture: () => void;
   private readonly cells: HTMLElement[] = [];
-  private readonly looks: Look[] = [];
+  private readonly drawn: string[] = [];
 
-  constructor(
-    private readonly width: number,
-    height: number,
-    private readonly text: Strings,
-    handlers: GestureHandlers,
-    private readonly slowWave = false,
-  ) {
-    this.element = h('div', { class: 'board', role: 'group', 'aria-label': text.board });
-    this.element.style.setProperty('--columns', String(width));
-    for (let cell = 0; cell < width * height; cell++) {
+  constructor(private readonly shape: Shape, private readonly text: Strings, handlers: GestureHandlers) {
+    this.element = h('div', { class: `board size-${shape.size}`, role: 'group', 'aria-label': text.board });
+    this.element.style.setProperty('--columns', String(shape.size));
+    for (let cell = 0; cell < shape.size ** 2; cell++) {
       const element = h('button', { type: 'button', class: 'cell', 'data-cell': cell });
       this.cells.push(element);
       this.element.append(element);
@@ -42,31 +31,72 @@ export class BoardView {
     this.cancelGesture = attachGestures(this.element, handlers);
   }
 
-  /** Перерисовывает только изменившиеся клетки. origin задаёт центр волны. */
-  render(game: Game, origin: number | null = null): void {
+  /** Перерисовывает только изменившиеся клетки. */
+  render(game: Game, focus: Focus): void {
     this.cells.forEach((element, cell) => {
-      const look = lookOf(game, cell);
-      if (look === this.looks[cell]) return;
-      this.looks[cell] = look;
-      const count = look.startsWith('open-') ? Number(look.slice(5)) : null;
-      element.className = `cell ${count === null ? look : 'open'}`;
-      if (origin !== null) {
-        element.classList.add('fresh');
-        element.style.setProperty('--delay', `${this.delay(origin, cell)}ms`);
-      }
+      const value = game.values[cell]!;
+      const mask = game.notes[cell]!;
+      const given = isGiven(game, cell);
+      const wrong = isWrong(game, cell);
+      const look = `${value}.${mask}.${given}.${wrong}`;
+      element.className = `cell${this.edges(cell)}${given ? ' given' : value ? ' own' : ''}${wrong ? ' wrong' : ''}${this.light(cell, value, focus)}`;
+      element.setAttribute('aria-pressed', String(cell === focus.selected));
+      if (look === this.drawn[cell]) return;
+      this.drawn[cell] = look;
       clear(element);
-      if (count) element.append(digit(count));
-      if (look === 'flag') element.append(icon('flag'));
-      if (look === 'mine' || look === 'exploded') element.append(icon('mine'));
-      if (look === 'wrong') element.append(icon('flag'), icon('cross'));
-      element.setAttribute('aria-label', this.label(cell, look, count));
+      if (value) element.append(digit(value, given));
+      else if (mask) element.append(notes(mask, this.shape.size));
+      if (wrong) element.append(h('i', { class: 'wavy' }));
+      element.setAttribute('aria-label', this.label(cell, value, mask, given, wrong));
     });
   }
 
-  /** Когда волна от origin дойдёт до клетки. Со спецэффектами она идёт медленнее, чтобы её было видно. */
+  private edges(cell: number): string {
+    const { size, boxWidth, boxHeight } = this.shape;
+    const [x, y] = [columnOf(this.shape, cell) + 1, rowOf(this.shape, cell) + 1];
+    return (x < size && x % boxWidth === 0 ? ' right' : '') + (y < size && y % boxHeight === 0 ? ' bottom' : '');
+  }
+
+  private light(cell: number, value: number, { selected, digit: same, around }: Focus): string {
+    if (cell === selected) return ' selected';
+    if (!around) return '';
+    if (value && value === same) return ' same';
+    if (selected === null) return '';
+    const { shape } = this;
+    const near =
+      rowOf(shape, cell) === rowOf(shape, selected) ||
+      columnOf(shape, cell) === columnOf(shape, selected) ||
+      boxOf(shape, cell) === boxOf(shape, selected);
+    return near ? ' near' : '';
+  }
+
+  /** Когда волна от origin дойдёт до клетки, мс. */
   delay(origin: number, cell: number): number {
-    const distance = this.distance(origin, cell);
-    return this.slowWave ? Math.min(560, distance * 55) : Math.min(140, distance * 20);
+    const { shape } = this;
+    const far = Math.hypot(columnOf(shape, cell) - columnOf(shape, origin), rowOf(shape, cell) - rowOf(shape, origin));
+    return Math.round(Math.min(480, far * 60));
+  }
+
+  /** Клетки по очереди чуть приподнимаются и светлеют. */
+  wave(cells: readonly number[], origin: number, light: number): void {
+    for (const cell of cells) {
+      this.cells[cell]!.animate(
+        [
+          { transform: 'none', filter: 'none' },
+          { transform: 'scale(1.09)', filter: `brightness(${light})`, offset: 0.4 },
+          { transform: 'none', filter: 'none' },
+        ],
+        { duration: 460, delay: this.delay(origin, cell), easing: 'ease-in-out' },
+      );
+    }
+  }
+
+  /** Поставленная цифра мягко встаёт на место. */
+  settle(cell: number): void {
+    this.cells[cell]!.firstElementChild?.animate(
+      [{ transform: 'scale(1.35)', opacity: 0.4 }, { transform: 'none', opacity: 1 }],
+      { duration: 110, easing: 'ease-out' },
+    );
   }
 
   /** Середина клетки относительно указанного предка. */
@@ -80,51 +110,24 @@ export class BoardView {
     return this.cells[0]!.offsetWidth;
   }
 
-  /** Клетки вокруг взрыва мягко отодвигаются и возвращаются. */
-  push(origin: number): void {
+  /** Совет: область, на которую смотреть, цифры-причины и клетка, о которой вывод. */
+  highlight(area: readonly number[], reasons: readonly number[] = [], target: number | null = null): void {
     this.cells.forEach((element, cell) => {
-      const dx = (cell % this.width) - (origin % this.width);
-      const dy = Math.floor(cell / this.width) - Math.floor(origin / this.width);
-      const far = Math.hypot(dx, dy);
-      if (far === 0 || far > 4.5) return;
-      const shift = (4.8 - far) * 2.6;
-      element.animate(
-        [
-          { transform: 'none' },
-          { transform: `translate(${(dx / far) * shift}px, ${(dy / far) * shift}px) scale(0.94)`, offset: 0.28 },
-          { transform: 'none' },
-        ],
-        { duration: 1000, delay: far * 45, easing: 'cubic-bezier(0.3, 0, 0.3, 1)' },
-      );
+      element.classList.toggle('area', area.includes(cell));
+      element.classList.toggle('look', reasons.includes(cell));
+      element.classList.toggle('target', cell === target);
     });
+    this.element.classList.toggle('hinting', area.length + reasons.length > 0 || target !== null);
   }
 
-  /** Подсказка: цифры, на которые смотреть, и клетки, о которых сделан вывод. */
-  highlight(sources: readonly number[], targets: readonly number[] = []): void {
-    this.cells.forEach((element, cell) => {
-      element.classList.toggle('look', sources.includes(cell));
-      element.classList.toggle('target', targets.includes(cell));
-    });
-    this.element.classList.toggle('hinting', sources.length + targets.length > 0);
-  }
-
-  private distance(a: number, b: number): number {
-    const dx = (a % this.width) - (b % this.width);
-    const dy = Math.floor(a / this.width) - Math.floor(b / this.width);
-    return Math.max(Math.abs(dx), Math.abs(dy));
-  }
-
-  private label(cell: number, look: Look, count: number | null): string {
+  private label(cell: number, value: number, mask: number, given: boolean, wrong: boolean): string {
     const t = this.text;
-    const names: Record<string, string> = {
-      hidden: t.cellHidden,
-      flag: t.cellFlag,
-      mine: t.cellMine,
-      exploded: t.cellExploded,
-      wrong: t.cellWrong,
-    };
-    const state = count === null ? names[look] : count === 0 ? t.cellEmpty : String(count);
-    const row = Math.floor(cell / this.width) + 1;
-    return `${state}, ${t.row} ${row}, ${t.column} ${(cell % this.width) + 1}`;
+    const marks = Array.from({ length: this.shape.size }, (_, i) => i + 1).filter((n) => mask & (1 << n));
+    const content = value
+      ? `${value}, ${wrong ? t.cellWrong : given ? t.cellGiven : t.cellOwn}`
+      : marks.length > 0
+        ? `${t.cellNotes} ${marks.join(', ')}`
+        : t.cellEmpty;
+    return `${t.row} ${rowOf(this.shape, cell) + 1}, ${t.column} ${columnOf(this.shape, cell) + 1}: ${content}`;
   }
 }

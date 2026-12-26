@@ -20,9 +20,9 @@ const action = fc.oneof(
   fc.record({ type: fc.constantFrom('undo' as const, 'fill' as const) }),
 );
 const suited = (a: Action, size: number): Action => {
-  if (a.type === 'undo' || a.type === 'fill') return a;
+  if (!('cell' in a)) return a;
   const cell = a.cell % (size * size);
-  return a.type === 'erase' ? { ...a, cell } : { ...a, cell, digit: ((a.digit - 1) % size) + 1 };
+  return 'digit' in a ? { ...a, cell, digit: ((a.digit - 1) % size) + 1 } : { ...a, cell };
 };
 
 describe('сохранение', () => {

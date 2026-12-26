@@ -24,7 +24,7 @@ const shuffle = <T>(random: Random, list: T[]): T[] => {
 };
 
 function fullGrid(shape: Shape, random: Random): number[] {
-  const values = new Array<number>(shape.size ** 2).fill(0);
+  const values = Array.from({ length: shape.size ** 2 }, () => 0);
   const fill = (): boolean => {
     let target = -1;
     let options = 0;

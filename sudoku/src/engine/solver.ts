@@ -101,9 +101,9 @@ export function findSolutions(givens: readonly number[], limit = 2): number[][] 
   const shape = shapeOf(givens);
   const full = allDigits(shape);
   const { size } = shape;
-  const rows = new Array<number>(size).fill(full);
-  const columns = new Array<number>(size).fill(full);
-  const boxes = new Array<number>(size).fill(full);
+  const rows = Array.from({ length: size }, () => full);
+  const columns = Array.from({ length: size }, () => full);
+  const boxes = Array.from({ length: size }, () => full);
   const values = [...givens];
   const boxIndex = values.map((_, cell) => boxOf(shape, cell));
   const take = (cell: number, mask: number) => {

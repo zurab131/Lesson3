@@ -1,0 +1,408 @@
+import { wall } from '../art/workshop';
+import { completedUnits, isGiven, isRight, isWrong, type Game } from '../engine/game';
+import { findStep, type Deduction } from '../engine/solver';
+import { formatTime, type Strings } from '../i18n';
+import type { Cue } from '../platform/feedback';
+import type { Action, Session } from '../state/session';
+import { hasEffects, HOLD_MS, type Settings } from '../state/settings';
+import { BoardView } from './board';
+import { clear, h } from './dom';
+import { Effects } from './effects';
+import { icon } from './icons';
+import { Keypad, type Key } from './keypad';
+
+/** Что игрок выбрал на экране. Живёт, пока идёт партия, даже если экран перерисован из-за настроек. */
+export interface View {
+  selected: number | null;
+  /** Закреплённая цифра. */
+  locked: number | null;
+  notes: boolean;
+}
+export const freshView = (): View => ({ selected: null, locked: null, notes: false });
+
+export interface GameHandlers {
+  back(): void;
+  pause(): void;
+  /** После каждого изменения партии. */
+  changed(): void;
+  cue(cue: Cue): void;
+  next(): void;
+  again(): void;
+}
+
+/** Итог ждёт, пока соберётся циферблат. Касание пропускает ожидание. */
+const FINALE_MS = 1500;
+/** Касание, сделавшее последний ход, не должно нажать появившуюся кнопку. */
+const GUARD_MS = 400;
+const MESSAGE_MS = 2600;
+/** Крупнее клетки на маленьких полях уже не удобнее. */
+const MAX_CELL = { 4: 88, 6: 64, 9: 62 } as const;
+
+export class GameScreen {
+  readonly element: HTMLElement;
+  private readonly board: BoardView;
+  private readonly keypad: Keypad;
+  private readonly effects: Effects | null;
+  private readonly stage = h('div', { class: 'stage' });
+  private readonly dock = h('div', { class: 'dock' });
+  private readonly time = h('span', { class: 'timer', id: 'time' });
+  private readonly caption = h('p', { class: 'caption', role: 'status' });
+  private readonly hearts = h('span', { class: 'hearts', role: 'img' });
+  private readonly undo: HTMLButtonElement;
+  private readonly clockTimer: number;
+  private messageTimer = 0;
+  private finaleTimer = 0;
+  private finale = false;
+  private backdrop: HTMLElement | null = null;
+
+  constructor(
+    private readonly session: Session,
+    private readonly view: View,
+    private readonly text: Strings,
+    private readonly settings: Settings,
+    private readonly calm: boolean,
+    /** Есть ли уровень после этого. */
+    private readonly hasNext: boolean,
+    private readonly on: GameHandlers,
+  ) {
+    const t = text;
+    const { shape } = session.game;
+    const holdMs = HOLD_MS[settings.hold];
+    this.board = new BoardView(shape, t, {
+      tap: (cell) => this.tapCell(cell),
+      longPress: (cell) => this.tapCell(cell),
+      holdMs,
+    });
+    this.keypad = new Keypad(shape.size, t, {
+      press: (key) => this.press(key),
+      hold: (digit) => this.lock(digit),
+      holdMs,
+    });
+    this.undo = h('button', { class: 'icon-button undo', 'aria-label': t.undo, onclick: () => this.act({ type: 'undo' }) }, icon('undo'));
+    this.stage.append(this.board.element);
+    this.element = h(
+      'main',
+      { class: 'screen game' },
+      h(
+        'div',
+        { class: 'bar' },
+        h('button', { class: 'icon-button', 'aria-label': t.back, onclick: on.back }, icon('back')),
+        this.time,
+        h(
+          'div',
+          { class: 'bar-end' },
+          this.undo,
+          h('button', { class: 'icon-button pause', 'aria-label': t.pause, onclick: on.pause }, icon('pause')),
+        ),
+      ),
+      h('div', { class: 'subtitle' }, this.caption, this.hearts),
+      this.stage,
+      this.dock,
+    );
+    this.effects = !calm && hasEffects(settings.theme) ? new Effects(this.element, settings.theme) : null;
+    this.element.addEventListener('pointerdown', () => this.finale && this.showResult(), true);
+    this.clockTimer = window.setInterval(() => this.tick(), 250);
+    if (session.isFinished) this.showResult();
+    else this.showKeypad();
+    this.render();
+    this.showCaption();
+  }
+
+  /** Подбирает размер клетки под свободное место. */
+  layout(): void {
+    const { size } = this.session.game.shape;
+    const { clientWidth, clientHeight } = this.stage;
+    if (!clientWidth || !clientHeight) return;
+    const cell = Math.min(MAX_CELL[size as 4 | 6 | 9], Math.floor((Math.min(clientWidth, clientHeight) - 8) / size));
+    this.element.style.setProperty('--cell', `${cell}px`);
+    if (hasEffects(this.settings.theme)) {
+      const next = wall(this.settings.theme, this.element.clientWidth, this.element.clientHeight);
+      if (this.backdrop) this.backdrop.replaceWith(next);
+      else this.element.prepend(next);
+      this.backdrop = next;
+    }
+  }
+
+  destroy(): void {
+    window.clearInterval(this.clockTimer);
+    window.clearTimeout(this.messageTimer);
+    window.clearTimeout(this.finaleTimer);
+    this.cancelGesture();
+    this.effects?.stop();
+  }
+
+  /** Поле прячется на паузе, чтобы над ним не думали бесплатно. */
+  cover(hidden: boolean): void {
+    this.cancelGesture();
+    this.element.classList.toggle('covered', hidden);
+    this.tick();
+  }
+
+  fillNotes(): void {
+    this.act({ type: 'fill' });
+  }
+
+  private cancelGesture(): void {
+    this.board.cancelGesture();
+    this.keypad.cancelGesture();
+  }
+
+  private get game(): Game {
+    return this.session.game;
+  }
+
+  private tapCell(cell: number): void {
+    if (this.session.isFinished || this.session.isPaused) return;
+    const { view, game } = this;
+    this.closeHint();
+    view.selected = cell;
+    if (view.locked !== null && !isRight(game, cell)) this.put(cell, view.locked);
+    else this.render();
+  }
+
+  private press(key: Key): void {
+    if (this.session.isFinished || this.session.isPaused) return;
+    const { view } = this;
+    switch (key.type) {
+      case 'hint':
+        this.openHint();
+        break;
+      case 'notes':
+        view.notes = !view.notes;
+        this.say(view.notes ? this.text.notesOn : this.text.notesOff);
+        this.render();
+        break;
+      case 'erase':
+        if (view.selected === null) this.say(this.text.chooseCell);
+        else this.act({ type: 'erase', cell: view.selected });
+        break;
+      case 'digit':
+        // Пока цифра закреплена, клавиша закрепляет другую цифру или отпускает эту.
+        if (view.locked !== null) this.lock(key.digit);
+        else if (view.selected === null) this.say(this.text.chooseCell);
+        else this.put(view.selected, key.digit);
+        break;
+    }
+  }
+
+  private lock(digit: number): void {
+    if (this.session.isFinished) return;
+    const { view } = this;
+    view.locked = view.locked === digit ? null : digit;
+    this.on.cue('lock');
+    if (view.locked !== null) this.say(`${digit}: ${this.text.lockedNow}`);
+    this.render();
+  }
+
+  private put(cell: number, digit: number): void {
+    const { game } = this;
+    if (isGiven(game, cell) || isRight(game, cell)) {
+      this.render();
+      return;
+    }
+    // В клетке с ошибочной цифрой заметке места нет: сначала её стирают или ставят верную.
+    if (this.view.notes && !game.values[cell]) this.act({ type: 'note', cell, digit });
+    else this.act({ type: 'place', cell, digit });
+  }
+
+  private act(action: Action): void {
+    const { session, board } = this;
+    const before = session.game;
+    if (!session.dispatch(action)) {
+      this.render();
+      return;
+    }
+    const { game } = this;
+    this.closeHint();
+    if (action.type === 'undo') this.view.selected = before.history[before.history.length - 1]![0]![0];
+    this.render();
+    if (action.type !== 'place') {
+      this.on.cue('note');
+    } else if (isWrong(game, action.cell)) {
+      const fresh = game.mistakes.length > before.mistakes.length;
+      this.say(fresh ? this.text.mistake : this.text.sameMistake);
+      this.on.cue(session.isFinished ? 'over' : 'mistake');
+    } else {
+      this.right(action.cell);
+      if (!this.calm) board.settle(action.cell);
+    }
+    this.on.changed();
+    if (session.isFinished) this.finish();
+  }
+
+  /** Верная цифра: закончена ли с ней область или сама цифра. */
+  private right(cell: number): void {
+    const { game, view } = this;
+    const digit = game.values[cell]!;
+    if (view.locked === digit && game.values.filter((v, c) => v === digit && isRight(game, c)).length === game.shape.size) {
+      view.locked = null;
+      this.render();
+    }
+    if (this.session.isFinished) {
+      this.on.cue('win');
+      return;
+    }
+    const cells = [...new Set(completedUnits(game, cell).flat())];
+    this.on.cue(cells.length > 0 ? 'unit' : 'digit');
+    if (cells.length === 0 || !this.effects) return;
+    const { board, element, effects } = this;
+    // Светлые клетки почти белые: сильнее светлеть им некуда.
+    board.wave(cells, cell, this.settings.theme === 'dark' ? 1.3 : 1.04);
+    effects.wave(cells.map((c) => ({ ...board.center(c, element), delay: board.delay(cell, c) })), board.cellSize);
+  }
+
+  private finish(): void {
+    this.view.selected = null;
+    this.view.locked = null;
+    this.render();
+    if (this.session.status === 'won' && this.effects) {
+      const box = this.board.element.getBoundingClientRect();
+      const base = this.element.getBoundingClientRect();
+      this.effects.clock(box.left - base.left, box.top - base.top, box.width, box.height);
+      this.finale = true;
+      this.element.classList.add('finishing');
+      this.finaleTimer = window.setTimeout(() => this.showResult(), FINALE_MS);
+    } else {
+      this.showResult();
+    }
+  }
+
+  private showKeypad(): void {
+    clear(this.dock);
+    this.dock.append(this.keypad.element);
+  }
+
+  private showResult(): void {
+    window.clearTimeout(this.finaleTimer);
+    this.finale = false;
+    this.element.classList.remove('finishing');
+    this.element.classList.add('finished');
+    const { text: t, session, on } = this;
+    const won = session.status === 'won';
+    const heading = h('h2', { tabindex: '-1' }, won ? (this.hasNext ? t.won : t.allDone) : t.gameOver);
+    const details = h('p', {});
+    if (won) {
+      details.append(h('span', { class: 'timer' }, formatTime(session.elapsedMs)));
+      if (session.isClean) details.append(h('span', { class: 'badge' }, icon('star'), t.star));
+      else details.append(h('span', { class: 'plain' }, session.game.mistakes.length > 0 ? t.withMistakes : t.withHelp));
+    } else {
+      details.append(t.gameOverHint);
+    }
+    const buttons = won
+      ? [
+          h('button', { class: 'button quiet', onclick: on.again }, t.again),
+          h('button', { class: 'button primary', onclick: on.next }, this.hasNext ? t.next : t.journey),
+        ]
+      : [
+          h('button', { class: 'button quiet', onclick: on.back }, t.home),
+          h('button', { class: 'button primary', onclick: on.again }, t.again),
+        ];
+    const result = h('section', { class: `result ${won ? 'won' : 'lost'}` }, heading, details, h('div', { class: 'pair' }, ...buttons));
+    clear(this.dock);
+    this.dock.append(result);
+    result.classList.add('guarded');
+    window.setTimeout(() => result.classList.remove('guarded'), GUARD_MS);
+    heading.focus({ preventScroll: true });
+    this.showCaption();
+  }
+
+  // Совет в три шага: куда смотреть, почему, сделать ход.
+
+  private openHint(): void {
+    const { game, text: t } = this;
+    const wrong = game.values.findIndex((_, cell) => isWrong(game, cell));
+    if (wrong >= 0) {
+      this.view.selected = wrong;
+      this.useHint();
+      this.board.highlight([], [], wrong);
+      this.advise(t.hintWrong, t.erase, () => this.act({ type: 'erase', cell: wrong }));
+      return;
+    }
+    const step = findStep(game.values);
+    if (!step) {
+      this.advise(t.hintNone, null, null);
+      return;
+    }
+    this.useHint();
+    this.view.selected = null;
+    this.render();
+    const inRow = step.unit[1] === step.unit[0]! + 1;
+    const look = { single: t.hintLookCell, box: t.hintLookBox, line: inRow ? t.hintLookRow : t.hintLookColumn }[step.rule];
+    this.board.highlight(step.unit);
+    this.advise(look, t.why, () => this.explain(step, inRow));
+  }
+
+  private explain(step: Deduction, inRow: boolean): void {
+    const t = this.text;
+    const reason = { single: t.hintSingle, box: t.hintBox, line: inRow ? t.hintRow : t.hintColumn }[step.rule];
+    this.board.highlight(step.unit, step.reasons, step.cell);
+    this.advise(reason.replace('%', String(step.digit)), `${t.put} ${step.digit}`, () => {
+      this.view.selected = step.cell;
+      this.act({ type: 'place', cell: step.cell, digit: step.digit });
+    });
+  }
+
+  private useHint(): void {
+    this.session.useHint();
+    this.on.changed();
+  }
+
+  private advise(message: string, action: string | null, run: (() => void) | null): void {
+    clear(this.dock);
+    const go = action && run ? h('button', { class: 'button primary', onclick: () => run() }, action) : null;
+    this.dock.append(
+      h(
+        'section',
+        { class: 'advice' },
+        h('p', { role: 'status' }, message),
+        h('div', { class: 'pair' }, h('button', { class: 'button quiet', onclick: () => this.closeHint() }, this.text.close), go),
+      ),
+    );
+    go?.focus({ preventScroll: true });
+  }
+
+  private closeHint(): void {
+    if (!this.dock.querySelector('.advice')) return;
+    this.board.highlight([]);
+    this.showKeypad();
+  }
+
+  /** «Назад» телефона сначала закрывает совет. */
+  closeOnBack(): boolean {
+    if (!this.dock.querySelector('.advice')) return false;
+    this.closeHint();
+    return true;
+  }
+
+  private render(): void {
+    const { view, game, session, text: t, settings } = this;
+    const chosen = view.selected === null ? 0 : game.values[view.selected]!;
+    this.board.render(game, { selected: view.selected, digit: view.locked ?? chosen, around: settings.highlight });
+    this.keypad.render(game, view.locked, view.notes);
+    this.undo.disabled = !session.canUndo;
+    clear(this.hearts);
+    for (let i = 0; i < 3; i++) this.hearts.append(h('i', { class: i < session.hearts ? 'heart' : 'heart spent' }, icon('heart')));
+    this.hearts.setAttribute('aria-label', `${t.hearts}: ${session.hearts}`);
+    this.tick();
+  }
+
+  private tick(): void {
+    const text = formatTime(this.session.elapsedMs);
+    if (this.time.textContent !== text) this.time.textContent = text;
+    this.time.setAttribute('aria-label', `${this.text.time} ${text}`);
+  }
+
+  private showCaption(): void {
+    window.clearTimeout(this.messageTimer);
+    this.caption.classList.remove('message');
+    this.caption.textContent = `${this.text.level} ${this.session.level + 1}`;
+  }
+
+  /** Короткое сообщение на месте номера уровня. */
+  private say(message: string): void {
+    window.clearTimeout(this.messageTimer);
+    this.caption.classList.add('message');
+    this.caption.textContent = message;
+    this.messageTimer = window.setTimeout(() => this.showCaption(), MESSAGE_MS);
+  }
+}

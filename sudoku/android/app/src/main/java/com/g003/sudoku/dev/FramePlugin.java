@@ -1,6 +1,7 @@
 package com.g003.sudoku.dev;
 
 import android.graphics.Color;
+import android.os.Build;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
@@ -20,10 +21,19 @@ public class FramePlugin extends Plugin {
             call.reject("Bad color");
             return;
         }
+        boolean dark = Boolean.TRUE.equals(call.getBoolean("dark", true));
         getActivity().runOnUiThread(() -> {
             paint();
+            rememberSplash(dark);
             call.resolve();
         });
+    }
+
+    /** Система запоминает заставку следующего запуска. До Android 12 она всегда тёмная. */
+    private void rememberSplash(boolean dark) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return;
+        int theme = dark ? R.style.AppTheme_NoActionBarLaunch : R.style.AppTheme_NoActionBarLaunchLight;
+        getActivity().getSplashScreen().setSplashScreenTheme(theme);
     }
 
     /** Capacitor возвращает исходный цвет при смене настроек телефона, поэтому красим снова. */

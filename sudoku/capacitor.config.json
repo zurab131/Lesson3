@@ -2,7 +2,7 @@
   "appId": "com.g003.sudoku.dev",
   "appName": "Sudoku",
   "webDir": "dist",
-  "backgroundColor": "#16244c",
+  "backgroundColor": "#123230",
   "android": { "webContentsDebuggingEnabled": false },
   "plugins": { "SystemBars": { "style": "LIGHT", "initialViewportFitValueHint": "cover" } }
 }

@@ -1,0 +1,509 @@
+import { expect, test, type CDPSession, type Page } from '@playwright/test';
+import { LEVEL_COUNT, levelGame } from '../../src/levels';
+
+const cell = (page: Page, n: number) => page.locator(`.board [data-cell="${n}"]`);
+const key = (page: Page, n: number) => page.locator(`.keypad [data-key="${n}"]`);
+const ERASE = 10;
+const NOTES = 11;
+const HINT = 12;
+const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name });
+const saved = (page: Page, name: string) =>
+  page.evaluate((k) => JSON.parse(localStorage.getItem(`CapacitorStorage.${k}`) || 'null'), name);
+const put = (page: Page, values: Record<string, unknown>) =>
+  page.evaluate((all) => {
+    for (const [name, value] of Object.entries(all)) {
+      localStorage.setItem(`CapacitorStorage.${name}`, typeof value === 'string' ? value : JSON.stringify(value));
+    }
+  }, values);
+const passed = (count: number) => Object.fromEntries(Array.from({ length: count }, (_, i) => [i, { bestMs: 60_000, clean: true }]));
+
+/** Настоящие касания через протокол браузера. */
+class Finger {
+  constructor(private readonly cdp: CDPSession) {}
+  static async on(page: Page) {
+    return new Finger(await page.context().newCDPSession(page));
+  }
+  send(type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', points: { x: number; y: number }[]) {
+    return this.cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map((p, id) => ({ ...p, id })) });
+  }
+}
+async function center(target: ReturnType<typeof cell>) {
+  const box = (await target.boundingBox())!;
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+async function hold(page: Page, target: ReturnType<typeof cell>, ms = 450) {
+  const finger = await Finger.on(page);
+  await finger.send('touchStart', [await center(target)]);
+  await page.waitForTimeout(ms);
+  await finger.send('touchEnd', []);
+}
+
+/** Открывает уровень (с нуля), предыдущие считаются пройденными. */
+async function open(page: Page, level: number, settings: Record<string, unknown> = {}) {
+  await page.goto('/');
+  await put(page, { progress: passed(level), settings });
+  await page.reload();
+  await enter(page, level);
+}
+async function enter(page: Page, level: number) {
+  await page.locator('.menu .button', { hasText: /Путешествие|Journey/ }).tap();
+  await page.locator('.level').nth(level).tap();
+  await expect(page.locator('.board')).toBeVisible();
+}
+const blanks = (level: number) => levelGame(level).givens.flatMap((v, c) => (v ? [] : [c]));
+const right = (level: number, c: number) => levelGame(level).solution[c]!;
+const wrong = (level: number, c: number, skip = 0) => {
+  const { solution, shape } = levelGame(level);
+  return Array.from({ length: shape.size }, (_, i) => i + 1).filter((d) => d !== solution[c])[skip]!;
+};
+async function place(page: Page, c: number, digit: number) {
+  await cell(page, c).tap();
+  await key(page, digit).tap();
+}
+async function solve(page: Page, level: number, leave = 0) {
+  const list = blanks(level);
+  for (const c of list.slice(0, list.length - leave)) await place(page, c, right(level, c));
+}
+
+let problems: string[] = [];
+test.beforeEach(({ page }) => {
+  problems = [];
+  page.on('pageerror', (e) => problems.push(e.message));
+  page.on('console', (m) => ['error', 'warning'].includes(m.type()) && problems.push(m.text()));
+  page.on('request', (r) => !r.url().startsWith('http://localhost:4173/') && problems.push(r.url()));
+});
+test.afterEach(() => expect(problems).toEqual([]));
+
+test('первый запуск: заставка сама уходит, путь к первому уровню в два касания', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.splash')).toHaveCount(1);
+  await expect(page.locator('.splash')).toHaveCount(0, { timeout: 2000 });
+  await enter(page, 0);
+  await expect(page.locator('.board .cell')).toHaveCount(16);
+});
+
+test('заставка не мешает нажать кнопку под ней', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.splash')).toHaveCount(1);
+  await button(page, /Путешествие/).tap();
+  await expect(page.locator('.level').first()).toBeVisible();
+});
+
+for (const level of [0, 6, 16]) {
+  test(`уровень ${level + 1} проходится касаниями: звезда, прогресс, следующий открыт`, async ({ page }) => {
+    await open(page, level);
+    await solve(page, level);
+    await expect(page.getByRole('heading', { name: 'Уровень пройден!' })).toBeVisible({ timeout: 4000 });
+    await expect(page.locator('.result .badge')).toHaveText('Звезда');
+    expect((await saved(page, 'progress'))[level].clean).toBe(true);
+    expect(await saved(page, 'game')).toBeNull();
+    await button(page, 'Дальше').tap();
+    await expect(page.locator('.caption')).toHaveText(`Уровень ${level + 2}`);
+  });
+}
+
+test('последний уровень не ведёт в пустоту', async ({ page }) => {
+  await open(page, LEVEL_COUNT - 1, { reduceMotion: true });
+  await solve(page, LEVEL_COUNT - 1);
+  await expect(page.getByRole('heading', { name: 'Все уровни пройдены!' })).toBeVisible();
+  await page.locator('.result .primary').tap();
+  await expect(page.locator('.level.done')).toHaveCount(LEVEL_COUNT);
+});
+
+test('данная цифра не меняется, верная тоже', async ({ page }) => {
+  await open(page, 20);
+  const given = levelGame(20).givens.findIndex(Boolean);
+  const before = await cell(page, given).getAttribute('aria-label');
+  await place(page, given, wrong(20, given));
+  await key(page, ERASE).tap();
+  expect(await cell(page, given).getAttribute('aria-label')).toBe(before);
+  const c = blanks(20)[0]!;
+  await place(page, c, right(20, c));
+  await key(page, wrong(20, c)).tap();
+  await expect(cell(page, c)).toHaveAttribute('aria-label', new RegExp(`: ${right(20, c)}, ваша`));
+  await expect(page.locator('.heart.spent')).toHaveCount(0);
+});
+
+test('долгое нажатие закрепляет цифру, дальше достаточно касаться клеток', async ({ page }) => {
+  await open(page, 20);
+  const digit = right(20, blanks(20)[0]!);
+  const same = blanks(20).filter((c) => right(20, c) === digit);
+  await hold(page, key(page, digit));
+  await expect(key(page, digit)).toHaveAttribute('aria-pressed', 'true');
+  for (const c of same) await cell(page, c).tap();
+  await expect(page.locator('.board .own')).toHaveCount(same.length);
+  // Все такие цифры стоят: закрепление снялось само, клавиша отмечена.
+  await expect(key(page, digit)).toHaveAttribute('aria-pressed', 'false');
+  await expect(key(page, digit)).toHaveClass(/done/);
+  const other = right(20, blanks(20).find((c) => right(20, c) !== digit)!);
+  await hold(page, key(page, other));
+  await key(page, other).tap();
+  await expect(key(page, other)).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('заметки: пишутся, убираются верной цифрой, отмена возвращает', async ({ page }) => {
+  await open(page, 20);
+  const { shape } = levelGame(20);
+  const [a] = blanks(20) as [number];
+  const b = blanks(20).find((c) => shape.peers[a]!.includes(c))!;
+  const digit = right(20, a);
+  await key(page, NOTES).tap();
+  await expect(key(page, NOTES)).toHaveAttribute('aria-pressed', 'true');
+  await place(page, b, digit);
+  await expect(cell(page, b)).toHaveAttribute('aria-label', new RegExp(`заметки ${digit}$`));
+  await key(page, NOTES).tap();
+  await place(page, a, digit);
+  await expect(cell(page, b)).toHaveAttribute('aria-label', /пусто$/);
+  await button(page, 'Отменить ход').tap();
+  await expect(cell(page, a)).toHaveAttribute('aria-label', /пусто$/);
+  await expect(cell(page, b)).toHaveAttribute('aria-label', new RegExp(`заметки ${digit}$`));
+  await cell(page, b).tap();
+  await key(page, ERASE).tap();
+  await expect(cell(page, b)).toHaveAttribute('aria-label', /пусто$/);
+});
+
+test('ошибка: волнистая черта и одно сердечко, та же ошибка второго не берёт', async ({ page }) => {
+  await open(page, 20);
+  const [a] = blanks(20) as [number];
+  await place(page, a, wrong(20, a));
+  await expect(cell(page, a).locator('.wavy')).toBeVisible();
+  await expect(cell(page, a)).toHaveAttribute('aria-label', /ошибка$/);
+  await expect(page.locator('.heart.spent')).toHaveCount(1);
+  await button(page, 'Отменить ход').tap();
+  await expect(page.locator('.heart.spent')).toHaveCount(1);
+  await key(page, wrong(20, a)).tap();
+  await expect(page.locator('.heart.spent')).toHaveCount(1);
+  await key(page, wrong(20, a, 1)).tap();
+  await expect(page.locator('.heart.spent')).toHaveCount(2);
+});
+
+test('четвёртая ошибка заканчивает игру, то же поле начинается заново', async ({ page }) => {
+  await open(page, 20);
+  for (const c of blanks(20).slice(0, 4)) await place(page, c, wrong(20, c));
+  await expect(page.getByRole('heading', { name: 'Игра окончена' })).toBeVisible();
+  expect(await saved(page, 'game')).toBeNull();
+  await page.waitForTimeout(450);
+  await button(page, 'Ещё раз').tap();
+  await expect(page.locator('.heart.spent')).toHaveCount(0);
+  await expect(page.locator('.board .own')).toHaveCount(0);
+  await expect(page.locator('.board .given')).toHaveCount(levelGame(20).givens.filter(Boolean).length);
+});
+
+test('уровень целиком проходится по советам, звезды нет', async ({ page }) => {
+  await open(page, 9, { reduceMotion: true });
+  for (let i = 0; i < blanks(9).length; i++) {
+    await key(page, HINT).tap();
+    await page.locator('.advice .primary').tap();
+    await expect(page.locator('.cell.target')).toHaveCount(1);
+    await page.locator('.advice .primary').tap();
+  }
+  await expect(page.getByRole('heading', { name: 'Уровень пройден!' })).toBeVisible();
+  await expect(page.locator('.result')).toContainText('с помощью');
+  expect((await saved(page, 'progress'))[9].clean).toBe(false);
+});
+
+test('совет сначала указывает на ошибку и закрывается касанием поля', async ({ page }) => {
+  await open(page, 20);
+  const [a, b] = blanks(20) as [number, number];
+  await place(page, a, wrong(20, a));
+  await key(page, HINT).tap();
+  await expect(page.locator('.advice')).toContainText('не та цифра');
+  await page.locator('.advice .primary').tap();
+  await expect(cell(page, a)).toHaveAttribute('aria-label', /пусто$/);
+  await key(page, HINT).tap();
+  await cell(page, b).tap();
+  await expect(page.locator('.advice')).toHaveCount(0);
+  await expect(page.locator('.hinting')).toHaveCount(0);
+});
+
+test('перезапуск посреди партии возвращает поле, заметки, сердечки, отмену и время', async ({ page }) => {
+  await open(page, 20);
+  const [a, b, c] = blanks(20) as [number, number, number];
+  await place(page, a, right(20, a));
+  await place(page, b, wrong(20, b));
+  await key(page, NOTES).tap();
+  await place(page, c, 5);
+  await page.waitForTimeout(1200);
+  await button(page, 'Пауза').tap();
+  const look = () => page.locator('.board .cell').evaluateAll((l) => l.map((e) => e.getAttribute('aria-label')));
+  const before = await look();
+  const time = await page.locator('#time').textContent();
+  await page.reload();
+  await expect(button(page, 'Продолжить Уровень 21')).toBeVisible();
+  await button(page, 'Продолжить Уровень 21').tap();
+  expect(await look()).toEqual(before);
+  await expect(page.locator('#time')).toHaveText(time!);
+  await expect(page.locator('.heart.spent')).toHaveCount(1);
+  for (let i = 0; i < 3; i++) await button(page, 'Отменить ход').tap();
+  await expect(button(page, 'Отменить ход')).toBeDisabled();
+  await expect(page.locator('.board .own')).toHaveCount(0);
+});
+
+test('пауза прячет поле и останавливает время, «Назад» продолжает', async ({ page }) => {
+  await open(page, 20);
+  const given = levelGame(20).givens.findIndex(Boolean);
+  await button(page, 'Пауза').tap();
+  await expect(cell(page, given).locator('.digit')).toBeHidden();
+  const time = await page.locator('#time').textContent();
+  await page.waitForTimeout(1200);
+  await expect(page.locator('#time')).toHaveText(time!);
+  await button(page, 'Начать заново').tap();
+  await expect(page.getByRole('dialog', { name: 'Начать уровень заново?' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Пауза' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(cell(page, given).locator('.digit')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(button(page, /Путешествие/)).toBeVisible();
+});
+
+test('«Заполнить заметки» предупреждает о звезде и работает', async ({ page }) => {
+  await open(page, 9, { reduceMotion: true });
+  await button(page, 'Пауза').tap();
+  await button(page, 'Заполнить заметки').tap();
+  await button(page, 'Заполнить').tap();
+  await expect(page.locator('.board .notes')).toHaveCount(blanks(9).length);
+  await solve(page, 9);
+  await expect(page.locator('.result')).toContainText('с помощью');
+});
+
+test('уход в фон ставит паузу и сохраняет', async ({ page }) => {
+  await open(page, 20);
+  const [a] = blanks(20) as [number];
+  await place(page, a, right(20, a));
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect(page.getByRole('dialog', { name: 'Пауза' })).toBeVisible();
+  expect((await saved(page, 'game')).values[a]).toBe(String(right(20, a)));
+});
+
+test('повреждённая партия не ломает запуск и не трогает остальное', async ({ page }) => {
+  for (const junk of ['{', '{"v":1}', '[]']) {
+    await page.goto('/');
+    await put(page, { game: junk, progress: passed(3), settings: { theme: 'soft' } });
+    await page.reload();
+    await expect(page.getByText('Прошлую партию не удалось открыть')).toBeVisible();
+    await expect(button(page, /Путешествие 3/)).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'soft');
+  }
+});
+
+test('другой уровень спрашивает, прежде чем заменить начатую партию', async ({ page }) => {
+  await open(page, 5);
+  const [a] = blanks(5) as [number];
+  await place(page, a, right(5, a));
+  await button(page, 'Назад').tap();
+  await button(page, /Путешествие/).tap();
+  await page.locator('.level').nth(0).tap();
+  await button(page, 'Отмена').tap();
+  await page.locator('.level').nth(5).tap();
+  await expect(cell(page, a)).toHaveAttribute('aria-label', /ваша$/);
+});
+
+test('сдвиг, второй палец и отмена системы не делают ход', async ({ page }) => {
+  await open(page, 20);
+  const [a, b] = blanks(20) as [number, number];
+  const finger = await Finger.on(page);
+  const [from, other] = [await center(cell(page, a)), await center(cell(page, b))];
+  const idle = () => expect(page.locator('.cell.selected')).toHaveCount(0);
+  await finger.send('touchStart', [from]);
+  await finger.send('touchMove', [{ x: from.x + 14, y: from.y }]);
+  await finger.send('touchEnd', []);
+  await idle();
+  await finger.send('touchStart', [from]);
+  await finger.send('touchStart', [from, other]);
+  await finger.send('touchEnd', []);
+  await idle();
+  await finger.send('touchStart', [from]);
+  await finger.send('touchCancel', []);
+  await idle();
+  await finger.send('touchStart', [from]);
+  await finger.send('touchMove', [{ x: from.x + 5, y: from.y }]);
+  await finger.send('touchEnd', []);
+  await expect(cell(page, a)).toHaveClass(/selected/);
+  // Соскользнувший с клавиши палец цифру не ставит.
+  const at = await center(key(page, right(20, a)));
+  await finger.send('touchStart', [at]);
+  await finger.send('touchMove', [{ x: at.x, y: at.y - 30 }]);
+  await finger.send('touchEnd', []);
+  await expect(page.locator('.board .own')).toHaveCount(0);
+});
+
+test('последнее касание не нажимает появившуюся кнопку итога', async ({ page }) => {
+  await open(page, 0, { reduceMotion: true });
+  await solve(page, 0, 1);
+  const last = blanks(0).at(-1)!;
+  await cell(page, last).tap();
+  const at = await center(key(page, right(0, last)));
+  const finger = await Finger.on(page);
+  for (let i = 0; i < 3; i++) {
+    await finger.send('touchStart', [at]);
+    await finger.send('touchEnd', []);
+  }
+  await expect(page.locator('.result')).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(page.locator('.caption')).toHaveText('Уровень 1');
+  await button(page, 'Дальше').tap();
+  await expect(page.locator('.caption')).toHaveText('Уровень 2');
+});
+
+test('итог ждёт циферблат не дольше полутора секунд, касание пропускает ожидание', async ({ page }) => {
+  await open(page, 0);
+  await solve(page, 0);
+  await expect(page.locator('.finishing')).toHaveCount(1);
+  await page.locator('.subtitle').tap({ force: true });
+  await expect(page.locator('.result')).toBeVisible({ timeout: 300 });
+});
+
+test('уход во время циферблата не показывает итог на чужом экране', async ({ page }) => {
+  await open(page, 0);
+  await solve(page, 0);
+  await expect(page.locator('.finishing')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(1800);
+  await expect(page.locator('.result')).toHaveCount(0);
+  await expect(button(page, /Путешествие 1/)).toBeVisible();
+});
+
+test('настройки посреди партии: язык, оформление, время, подсветка; партия цела', async ({ page }) => {
+  await open(page, 20);
+  const [a] = blanks(20) as [number];
+  await place(page, a, right(20, a));
+  await expect(page.locator('.cell.near').first()).toBeVisible();
+  await button(page, 'Пауза').tap();
+  await button(page, 'Настройки').tap();
+  await page.locator('[name="highlight"]').tap();
+  await page.locator('[name="showTimer"]').tap();
+  await page.locator('[name="theme"]').selectOption('light');
+  await page.locator('[name="language"]').selectOption('en');
+  await button(page, 'Close').tap();
+  await button(page, 'Continue').tap();
+  await expect(cell(page, a)).toHaveAttribute('aria-label', /^Row .*yours$/);
+  await expect(page.locator('.cell.near')).toHaveCount(0);
+  await expect(page.locator('#time')).toBeHidden();
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await expect(button(page, /Continue Level 21/)).toBeVisible();
+});
+
+test('на английских экранах нет русского', async ({ page }) => {
+  await open(page, 20, { language: 'en' });
+  const clean = async () => {
+    const text = await page.evaluate(() =>
+      [document.body.innerText, ...[...document.querySelectorAll('[aria-label]')].map((e) => e.getAttribute('aria-label'))].join(' '),
+    );
+    expect(text.replace('Русский', '')).not.toMatch(/[а-яё]/i);
+  };
+  await place(page, blanks(20)[0]!, wrong(20, blanks(20)[0]!));
+  await clean();
+  await key(page, HINT).tap();
+  await clean();
+  await page.locator('.advice .quiet').tap();
+  await button(page, 'Pause').tap();
+  await clean();
+  await button(page, 'Settings').tap();
+  await clean();
+  await button(page, 'Close').tap();
+  await button(page, 'Home').tap();
+  await clean();
+  await button(page, 'How to play').tap();
+  await clean();
+});
+
+test('«Меньше движения» выключает эффекты и заставку-движение', async ({ page }) => {
+  await open(page, 0, { reduceMotion: true });
+  await expect(page.locator('.effects')).toHaveCount(0);
+  await solve(page, 0);
+  await expect(page.locator('.finishing')).toHaveCount(0);
+  await expect(page.locator('.result')).toBeVisible({ timeout: 300 });
+  await page.reload();
+  expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
+});
+
+test('в «Контрастном» эффектов и рисунков нет', async ({ page }) => {
+  await open(page, 0, { theme: 'contrast' });
+  await expect(page.locator('.effects, .backdrop')).toHaveCount(0);
+});
+
+test('без сети игра идёт как обычно', async ({ page, context }) => {
+  await page.goto('/');
+  await context.setOffline(true);
+  await enter(page, 0);
+  await solve(page, 0);
+  await expect(page.locator('.result')).toBeVisible({ timeout: 4000 });
+});
+
+test('нажатие из программы чтения с экрана выбирает клетку и ставит цифру', async ({ page }) => {
+  await open(page, 20);
+  const [a] = blanks(20) as [number];
+  await cell(page, a).evaluate((e: HTMLElement) => e.click());
+  await key(page, right(20, a)).evaluate((e: HTMLElement) => e.click());
+  await expect(cell(page, a)).toHaveAttribute('aria-label', /ваша$/);
+});
+
+/** Всё видно, ничего не обрезано и не налезает. */
+async function fits(page: Page, scrolls: boolean) {
+  const faults = await page.evaluate((canScroll) => {
+    const found: string[] = [];
+    const name = (e: Element) => `${e.className} ${e.textContent?.slice(0, 20)}`;
+    if (document.documentElement.scrollWidth > innerWidth) found.push('страница шире экрана');
+    const isShown = (e: Element) => getComputedStyle(e).visibility !== 'hidden' && e.getBoundingClientRect().width > 0;
+    for (const e of document.querySelectorAll('button, select, .caption, h1, h2, .option input')) {
+      if (e.closest('[aria-hidden="true"]') || !isShown(e)) continue;
+      const r = e.getBoundingClientRect();
+      if (r.left < -0.5 || r.right > innerWidth + 0.5) found.push(`за краем: ${name(e)}`);
+      if (!canScroll && (r.top < -0.5 || r.bottom > innerHeight + 0.5)) found.push(`выше или ниже экрана: ${name(e)}`);
+      if (e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 0 && !e.matches('select, .cell')) found.push(`обрезано: ${name(e)}`);
+    }
+    const parts = ['.bar', '.subtitle', '.board', '.dock'].map((s) => document.querySelector(s)?.getBoundingClientRect());
+    if (parts.every(Boolean) && innerHeight > 480) {
+      for (let i = 1; i < parts.length; i++) if (parts[i]!.top < parts[i - 1]!.bottom - 1) found.push(`часть ${i} налезает на прошлую`);
+    }
+    return found;
+  }, scrolls);
+  expect(faults).toEqual([]);
+}
+
+const SIZES = [
+  [320, 568], [360, 640], [393, 780], [412, 915], [600, 960], [780, 360],
+] as const;
+for (const [width, height] of SIZES) {
+  for (const zoom of [1, 1.3]) {
+    test(`экран ${width}×${height}, шрифт ×${zoom}: всё помещается`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      if (zoom > 1) {
+        await page.addInitScript((z) => {
+          addEventListener('DOMContentLoaded', () => (document.documentElement.style.fontSize = `${16 * z}px`));
+        }, zoom);
+      }
+      await page.goto('/');
+      await put(page, { progress: passed(16) });
+      await page.reload();
+      await expect(page.locator('.splash')).toHaveCount(0);
+      await fits(page, true);
+      await button(page, 'Настройки').tap();
+      await page.waitForTimeout(200);
+      await fits(page, true);
+      await button(page, 'Закрыть').tap();
+      for (const level of [0, 5, 16]) {
+        await enter(page, level);
+        await fits(page, false);
+        if (level === 16) {
+          const board = (await page.locator('.board').boundingBox())!;
+          await place(page, blanks(16)[0]!, wrong(16, blanks(16)[0]!));
+          await fits(page, false);
+          await key(page, HINT).tap();
+          await page.waitForTimeout(200);
+          await fits(page, false);
+          // Низ экрана одной высоты: поле не прыгает.
+          expect((await page.locator('.board').boundingBox())!.y).toBeCloseTo(board.y, 0);
+          if (width === 360 && zoom === 1) expect((await cell(page, 0).boundingBox())!.width).toBeGreaterThanOrEqual(39);
+        } else {
+          await button(page, 'Назад').tap();
+        }
+      }
+    });
+  }
+}

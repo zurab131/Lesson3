@@ -1,8 +1,8 @@
 import type { EffectTheme } from '../state/settings';
 
 /**
- * Объёмные спецэффекты поверх игры: клетки рассыпаются серебряными блёстками, мина взрывается
- * белым облаком, победа отмечается дождём цветных блёсток.
+ * Мягкие спецэффекты поверх игры: с готового ряда, столбца или блока слетает латунная и серебряная
+ * пыль, а после последней цифры блёстки на миг складываются в циферблат.
  * Блёстки летят в перспективе: в стороны и вперёд, на игрока.
  * Холст живёт только пока есть что рисовать, касаниям не мешает.
  */
@@ -48,6 +48,8 @@ interface Flake {
   size: number;
   start: number;
   life: number;
+  /** Куда прилететь и немного постоять, прежде чем рассеяться. */
+  goal?: { x: number; y: number };
   /** Начальный поворот и скорость кувыркания. */
   turn: number;
   tumble: number;
@@ -64,47 +66,12 @@ interface Foil {
   near: HTMLCanvasElement;
 }
 
-const LOOKS = {
-  dark: {
-    // Облако при луне: свет, основной цвет, тень. Чисто белое ночью слепит.
-    puffs: [
-      ['#dfe6f5', '#bcc7e2', '#7f8cb4'],
-      ['#d9e1f2', '#b3bfdd', '#7683ad'],
-      ['#e4eaf7', '#c5cfe7', '#8a97bd'],
-    ],
-    plate: ['#eef2fa', '#b9c5de', '#8494ba'],
-    silver: ['#f2f6ff', '#dfe7f6', '#cdd8ee', '#c2cfea'],
-    sparks: ['#ffe9a8', '#b8f0ff', '#ffc4ea', '#cdbcff', '#b9ffdf'],
-    flash: '#ffffff',
-    ring: '#e6ecf8',
-  },
-  soft: {
-    // На светлом поле тень и серебро темнее, иначе белое на белом не видно.
-    puffs: [
-      ['#ffffff', '#f6f8fc', '#a9b3ca'],
-      ['#ffffff', '#eef1f8', '#9da8c2'],
-      ['#ffffff', '#fbfcfe', '#b6bfd3'],
-    ],
-    plate: ['#ffffff', '#dce2ec', '#b4bfd2'],
-    silver: ['#d5dcea', '#c0cadd', '#aebbd3', '#e6ebf4'],
-    sparks: ['#ff6f9c', '#ffb02e', '#35c48d', '#4f9df5', '#a06cf0'],
-    flash: '#ffffff',
-    ring: '#ffffff',
-  },
-  // Пиксельные «Раскопки»: прошлое в картинке, будущее в эффектах.
-  light: {
-    puffs: [
-      ['#ffffff', '#f8f8f8', '#a8adb8'],
-      ['#ffffff', '#f1f2f5', '#9ba2b0'],
-      ['#ffffff', '#fcfcfc', '#b5bac4'],
-    ],
-    plate: ['#fbfcfd', '#d3d9e2', '#aab3c1'],
-    silver: ['#d2d8e2', '#bcc5d3', '#aab5c7', '#e6eaf0'],
-    sparks: ['#d9553a', '#e8a21c', '#2f9e6e', '#3a86c8', '#8a5cc4'],
-    flash: '#ffffff',
-    ring: '#ffffff',
-  },
-} as const satisfies Record<EffectTheme, unknown>;
+/** Латунь и серебро. На светлом поле они темнее, иначе их не видно. */
+const DUST: Record<EffectTheme, readonly string[]> = {
+  dark: ['#f2cd7c', '#ffe7b0', '#d9ad62', '#dfe9e8', '#bccdcb'],
+  light: ['#b98634', '#d2a14b', '#9c6d26', '#8f9aa0', '#b4bdc0'],
+  soft: ['#d9a94e', '#c4923c', '#e8c67f', '#93aaa1', '#b3c5bd'],
+};
 
 /** Больше частиц слабый телефон плавно не покажет. */
 const LIMIT = 260;
@@ -113,6 +80,9 @@ const FLAKES = 380;
 const EYE = 7;
 /** Если телефон не успевает, блёсток становится меньше. */
 let quality = 1;
+/** Доли полёта: когда циферблат собран и когда начинает рассеиваться. */
+const GATHER = 0.3;
+const STAY = 0.56;
 const slow = (t: number) => 1 - (1 - t) ** 3;
 const any = <T>(list: readonly T[]): T => list[Math.floor(Math.random() * list.length)]!;
 const between = (a: number, b: number) => a + Math.random() * (b - a);
@@ -130,25 +100,6 @@ function radial(c: CanvasRenderingContext2D, r: number, stops: readonly (readonl
   c.fillStyle = gradient;
   c.fillRect(0, 0, r * 2, r * 2);
 }
-
-/** Матовый клубок без блика: ровный цвет, рассеянный свет сверху и мягкая тень снизу. */
-const puffSprite = ([light, base, shade]: readonly [string, string, string]) =>
-  sprite(160, (c, r) => {
-    radial(c, r, [[0, base], [0.66, base], [0.85, `${base}90`], [1, `${base}00`]]);
-    c.globalCompositeOperation = 'source-atop';
-    const paint = (x: number, y: number, size: number, color: string) => {
-      const gradient = c.createRadialGradient(x, y, 0, x, y, size);
-      gradient.addColorStop(0, color);
-      gradient.addColorStop(1, `${color}00`);
-      c.fillStyle = gradient;
-      c.fillRect(0, 0, r * 2, r * 2);
-    };
-    paint(r * 1.35, r * 1.75, r * 1.25, shade);
-    paint(r * 0.72, r * 0.6, r * 1.2, light);
-  });
-
-const glowSprite = (color: string) =>
-  sprite(128, (c, r) => radial(c, r, [[0, color], [0.35, `${color}90`], [1, `${color}00`]]));
 
 function hexagon(c: CanvasRenderingContext2D, x: number, y: number, size: number, turn = 0): void {
   c.beginPath();
@@ -212,38 +163,12 @@ const dustSprite = (colors: readonly string[]) =>
     }
   });
 
-/** Клетка, ставшая серебряной за миг до того, как рассыпаться. */
-const plateSprite = (colors: readonly string[], round: number) =>
-  sprite(96, (c, r) => {
-    const gradient = c.createLinearGradient(0, 0, r * 2, r * 2);
-    gradient.addColorStop(0, colors[0]!);
-    gradient.addColorStop(0.5, colors[1]!);
-    gradient.addColorStop(1, colors[2]!);
-    c.fillStyle = gradient;
-    const [a, b, k] = [3, r * 2 - 3, r * 2 * round];
-    c.beginPath();
-    c.moveTo(a + k, a);
-    c.arcTo(b, a, b, b, k);
-    c.arcTo(b, b, a, b, k);
-    c.arcTo(a, b, a, a, k);
-    c.arcTo(a, a, b, a, k);
-    c.fill();
-  });
-
-const ringSprite = (color: string) =>
-  sprite(256, (c, r) => radial(c, r, [[0, `${color}00`], [0.62, `${color}00`], [0.86, `${color}b0`], [1, `${color}00`]]));
-
 export class Effects {
   readonly canvas = document.createElement('canvas');
   private readonly context = this.canvas.getContext('2d')!;
-  private readonly puffs: HTMLCanvasElement[];
-  private readonly silver: Foil[];
-  private readonly colors: Foil[];
+  private readonly foils: Foil[];
   private readonly shadow = shadowSprite();
   private readonly dust: HTMLCanvasElement[];
-  private readonly plate: HTMLCanvasElement;
-  private readonly flash: HTMLCanvasElement;
-  private readonly ring: HTMLCanvasElement;
   private particles: Particle[] = [];
   private flakes: Flake[] = [];
   private last = 0;
@@ -254,159 +179,83 @@ export class Effects {
   private eye = 300;
 
   constructor(private readonly host: HTMLElement, theme: EffectTheme) {
-    const look = LOOKS[theme];
     this.canvas.className = 'effects';
     this.canvas.setAttribute('aria-hidden', 'true');
-    this.puffs = look.puffs.map(puffSprite);
-    this.silver = look.silver.map(foilOf);
-    this.colors = look.sparks.map(foilOf);
-    this.dust = Array.from({ length: 6 }, () => dustSprite(look.silver));
-    this.plate = plateSprite(look.plate, theme === 'light' ? 0.14 : 0.28);
-    this.flash = glowSprite(look.flash);
-    this.ring = ringSprite(look.ring);
+    this.foils = DUST[theme].map(foilOf);
+    this.dust = Array.from({ length: 6 }, () => dustSprite(DUST[theme]));
     host.append(this.canvas);
   }
 
-  /** Клетки по волне вспыхивают серебром и разлетаются блёстками в стороны и на игрока. */
-  reveal(spots: readonly Spot[], cell: number): void {
+  /** По готовым клеткам идёт волна, за ней слетает тонкая пыль. */
+  wave(spots: readonly Spot[], cell: number): void {
     this.eye = cell * EYE;
     const from = spots.find((spot) => spot.delay === 0) ?? spots[0];
     if (!from) return;
-    const each = spots.length === 1 ? 14 : Math.max(4, Math.min(9, Math.floor((FLAKES * quality) / spots.length)));
+    const each = Math.max(3, Math.min(9, Math.floor((150 * quality) / spots.length)));
     for (const { x, y, delay } of spots) {
-      const far = Math.hypot(x - from.x, y - from.y) || 1;
-      const windX = ((x - from.x) / far) * cell * 0.4;
-      const windY = ((y - from.y) / far) * cell * 0.4;
-      this.add(this.plate, { x, y, from: cell, to: cell * 0.8, start: delay, life: 340, alpha: 0.34, soft: true });
       this.add(any(this.dust), {
         x, y,
-        dx: windX, dy: windY - cell * 0.2, fall: cell * 0.4,
-        from: cell * 0.8, to: cell * between(1.7, 2.4),
-        start: delay + 70, life: between(700, 1000), spin: between(-0.9, 0.9), soft: true,
+        dy: -cell * 0.25, fall: cell * 0.7,
+        from: cell * 0.7, to: cell * between(1.3, 1.8),
+        start: delay + 40, life: between(800, 1150), spin: between(-0.7, 0.7), soft: true, alpha: 0.7,
       });
       for (let i = 0; i < each; i++) {
-        // Каждая третья летит прямо на игрока, остальные больше в стороны.
         const ahead = i % 3 === 0;
-        this.fling(any(this.silver), {
+        this.fling(any(this.foils), {
           x: x + between(-0.42, 0.42) * cell,
           y: y + between(-0.42, 0.42) * cell,
-          dx: windX + between(-0.9, 0.9) * cell,
-          dy: windY + between(-1, 0.7) * cell,
-          dz: cell * (ahead ? between(3, 5.6) : between(0.6, 2.6)),
-          fall: cell * between(0.4, 1.3),
+          dx: between(-0.8, 0.8) * cell,
+          dy: between(-1.1, 0.3) * cell,
+          dz: cell * (ahead ? between(2.4, 4.6) : between(0.5, 2)),
+          fall: cell * between(0.6, 1.6),
           eyeX: from.x,
           eyeY: from.y,
-          size: cell * between(0.06, 0.15),
-          start: delay + between(60, 200),
+          size: cell * between(0.06, 0.13),
+          start: delay + between(30, 200),
           life: between(900, 1500),
           shadow: i % 3 === 0,
         });
       }
     }
-    if (spots.length > 3) {
-      this.add(this.ring, { x: from.x, y: from.y, from: cell * 0.6, to: cell * 7, life: 1000, alpha: 0.16, soft: true });
-    }
   }
 
-  /** Облачный взрыв: вспышка, кольцо, полупрозрачные белые клубы и серебряные блёстки во все стороны. */
-  explode(x: number, y: number, cell: number): void {
-    this.eye = cell * EYE;
+  /** Победа: блёстки поднимаются с поля, складываются в циферблат и рассеиваются. */
+  clock(left: number, top: number, width: number, height: number): void {
+    const [x, y, r] = [left + width / 2, top + height / 2, Math.min(width, height) * 0.43];
+    this.eye = r * 2.4;
+    // Пыль прошлой волны уступает место: иначе стрелкам не хватит блёсток.
     this.particles = [];
     this.flakes = [];
-    this.add(this.flash, { x, y, from: cell, to: cell * 7, life: 1100, alpha: 0.2, soft: true });
-    this.add(this.ring, { x, y, from: cell * 0.5, to: cell * 8.5, start: 60, life: 1400, alpha: 0.22, soft: true });
-    const rings = [
-      { count: 11, reach: 1.75, size: 1.65, start: 0 },
-      { count: 8, reach: 1.1, size: 1.9, start: 70 },
-      { count: 5, reach: 0.4, size: 2, start: 140 },
-    ];
-    for (const { count, reach, size, start } of rings) {
-      for (let i = 0; i < count; i++) {
-        const angle = ((i + between(-0.2, 0.2)) / count) * Math.PI * 2;
-        const far = reach * between(0.85, 1.2) * cell;
-        this.add(this.puffs[i % this.puffs.length]!, {
-          x,
-          y,
-          dx: Math.cos(angle) * far,
-          dy: Math.sin(angle) * far * 0.9,
-          fall: -cell * between(0.35, 0.8),
-          from: cell * 0.5,
-          to: cell * size * between(0.85, 1.15),
-          start: start + between(0, 60),
-          life: between(1500, 2100),
-          spin: 0,
-          alpha: 0.46,
-          soft: true,
-        });
-      }
-    }
-    // Несколько клубов наплывают на игрока: растут, светлеют и тают раньше остальных.
-    for (let i = 0; i < 5; i++) {
-      const angle = ((i + Math.random()) / 5) * Math.PI * 2;
-      this.add(this.puffs[i % this.puffs.length]!, {
-        x, y,
-        dx: Math.cos(angle) * cell * 2, dy: Math.sin(angle) * cell * 1.7, fall: -cell * 0.6,
-        from: cell * 0.8, to: cell * between(3, 4), start: 160 + i * 35, life: 1250, alpha: 0.12, soft: true,
+    const goals: { x: number; y: number }[] = [];
+    const ray = (turn: number, far: number, wobble = 0) => {
+      const angle = turn * Math.PI * 2 - Math.PI / 2;
+      goals.push({
+        x: x + Math.cos(angle) * far * r + between(-wobble, wobble) * r,
+        y: y + Math.sin(angle) * far * r + between(-wobble, wobble) * r,
       });
-    }
-    const count = Math.round(210 * quality);
-    for (let i = 0; i < count; i++) {
-      // Равномерно по полусфере, обращённой к игроку.
-      const angle = Math.random() * Math.PI * 2;
-      const lift = Math.random() ** 0.8;
-      const side = Math.sqrt(1 - lift * lift);
-      const reach = cell * between(2.4, 6.2);
-      this.fling(any(this.silver), {
-        x, y,
-        dx: Math.cos(angle) * side * reach,
-        dy: Math.sin(angle) * side * reach,
-        dz: lift * reach,
-        fall: cell * between(0.6, 2),
+    };
+    const rim = Math.round(120 * quality);
+    for (let i = 0; i < rim; i++) ray(i / rim, 1);
+    for (let hour = 0; hour < 12; hour++) for (let i = 0; i < (hour % 3 ? 4 : 9); i++) ray(hour / 12, 0.8 + i * (hour % 3 ? 0.03 : 0.012), hour % 3 ? 0.008 : 0.018);
+    // Стрелки показывают без десяти два: так циферблат улыбается.
+    for (let i = 0; i < 30; i++) ray((1 + 50 / 60) / 12, (i / 30) * 0.46, 0.016);
+    for (let i = 0; i < 44; i++) ray(50 / 60, (i / 44) * 0.7, 0.01);
+    for (let i = 0; i < 10; i++) ray(i / 10, 0.03);
+    for (const goal of goals) {
+      this.fling(any(this.foils), {
+        x: left + Math.random() * width,
+        y: top + Math.random() * height,
+        goal,
+        dx: (goal.x - x) * between(0.1, 0.7) + between(-0.2, 0.2) * r,
+        dy: (goal.y - y) * between(0.1, 0.5) - between(0, 0.3) * r,
+        dz: r * between(0.3, 1.5),
+        fall: r * between(0.1, 0.5),
         eyeX: x,
         eyeY: y,
-        size: cell * between(0.07, 0.18),
-        start: between(20, 190),
-        life: between(1300, 2300),
-        shadow: i % 3 === 0,
-      });
-    }
-  }
-
-  /** Лёгкое облачко под поставленным флагом. */
-  flag(x: number, y: number, cell: number): void {
-    for (let i = 0; i < 7; i++) {
-      const angle = (i / 7) * Math.PI * 2;
-      this.add(this.puffs[i % this.puffs.length]!, {
-        x,
-        y: y + cell * 0.2,
-        dx: Math.cos(angle) * cell * 0.62,
-        dy: Math.sin(angle) * cell * 0.42,
-        from: cell * 0.36,
-        to: cell * 0.12,
-        life: 480,
-        alpha: 0.8,
-      });
-    }
-  }
-
-  /** Победа: цветные блёстки взлетают над всем полем и летят на игрока. */
-  win(left: number, top: number, width: number, height: number, cell: number): void {
-    this.eye = cell * EYE;
-    const count = Math.round(210 * quality);
-    for (let i = 0; i < count; i++) {
-      this.fling(any(i % 4 === 0 ? this.silver : this.colors), {
-        x: left + Math.random() * width,
-        y: top + height * between(0.2, 1),
-        dx: between(-1.2, 1.2) * cell,
-        dy: -between(0.8, 3.2) * cell,
-        dz: cell * between(0.5, 5.4),
-        fall: cell * between(1.5, 3.5),
-        eyeX: left + width / 2,
-        eyeY: top + height / 2,
-        size: cell * between(0.09, 0.2),
-        start: between(0, 800),
-        life: between(1400, 2200),
-        shadow: i % 3 === 0,
+        size: r * between(0.026, 0.046),
+        start: between(0, 160),
+        life: between(2500, 2900),
+        shadow: false,
       });
     }
   }
@@ -487,19 +336,25 @@ export class Effects {
 
   private drawFlake(c: CanvasRenderingContext2D, f: Flake, t: number): void {
     if (t < 0) return;
-    const move = slow(t);
+    const { goal } = f;
+    // С целью у полёта три части: прилететь, постоять, рассеяться. Без цели только последняя.
+    const come = goal ? slow(Math.min(1, t / GATHER)) : 1;
+    const leave = goal ? Math.max(0, (t - STAY) / (1 - STAY)) : t;
+    const move = goal ? leave ** 1.6 : slow(t);
     const eye = this.eye;
-    const z = Math.min(f.dz * move, eye * 0.86);
+    const lift = goal ? Math.sin(come * Math.PI) * eye * 0.22 : 0;
+    const z = Math.min(f.dz * move + lift, eye * 0.86);
     // Чем ближе к глазу, тем крупнее и тем дальше от точки схода.
     const near = eye / (eye - z);
-    const flatX = f.x + f.dx * move;
-    const flatY = f.y + f.dy * move + f.fall * t * t;
+    const flatX = (goal ? f.x + (goal.x - f.x) * come : f.x) + f.dx * move;
+    const flatY = (goal ? f.y + (goal.y - f.y) * come : f.y) + f.dy * move + f.fall * leave * leave;
     const x = (f.eyeX + (flatX - f.eyeX) * near) * this.scale;
     const y = (f.eyeY + (flatY - f.eyeY) * near) * this.scale;
     // Рисунок вдвое больше самой блёстки: вокруг неё место для сияния.
     const size = f.size * near * 2 * this.scale;
     // Мягкий фон: блёстки плавно проступают, никогда не бывают плотными и долго тают.
-    const fade = 0.62 * Math.min(1, t * 7) * (t < 0.35 ? 1 : 1 - ((t - 0.35) / 0.65) ** 1.3);
+    const melt = goal ? leave ** 1.3 : t < 0.35 ? 0 : ((t - 0.35) / 0.65) ** 1.3;
+    const fade = (goal ? 0.78 : 0.62) * Math.min(1, t * 7) * (1 - melt);
     if (fade <= 0) return;
 
     if (f.shadow && z < eye * 0.6) {

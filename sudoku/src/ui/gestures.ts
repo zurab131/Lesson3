@@ -6,6 +6,9 @@ export interface GestureHandlers {
   holdMs: number;
 }
 
+/** По какой метке искать, чего коснулись: клетка поля или клавиша панели. */
+export type Target = 'cell' | 'key';
+
 interface Press {
   pointerId: number;
   cell: number;
@@ -16,16 +19,16 @@ interface Press {
 }
 
 /**
- * Один обработчик на всё поле. Одно касание даёт не более одного действия:
+ * Один обработчик на всё поле или всю панель. Одно касание даёт не более одного действия:
  * после долгого нажатия, сдвига или второго пальца отпускание ничего не делает.
  */
-export function attachGestures(board: HTMLElement, handlers: GestureHandlers): () => void {
+export function attachGestures(board: HTMLElement, handlers: GestureHandlers, target: Target = 'cell'): () => void {
   let press: Press | null = null;
   let lastPointerAt = -Infinity;
   const fingers = new Set<number>();
 
-  const cellOf = (target: EventTarget | null): HTMLElement | null =>
-    target instanceof Element ? target.closest<HTMLElement>('[data-cell]') : null;
+  const cellOf = (touched: EventTarget | null): HTMLElement | null =>
+    touched instanceof Element ? touched.closest<HTMLElement>(`[data-${target}]`) : null;
 
   const cancel = () => {
     if (!press) return;
@@ -46,7 +49,7 @@ export function attachGestures(board: HTMLElement, handlers: GestureHandlers): (
     cancel();
     const element = cellOf(event.target);
     if (fingers.size > 1 || !element || event.button !== 0) return;
-    const cell = Number(element.dataset.cell);
+    const cell = Number(element.dataset[target]);
     // Отпускание придёт сюда, даже если палец ушёл за край поля.
     element.setPointerCapture(event.pointerId);
     element.classList.add('pressed');
@@ -88,7 +91,7 @@ export function attachGestures(board: HTMLElement, handlers: GestureHandlers): (
   // Нажатие из программы чтения с экрана или с клавиатуры приходит без касания.
   board.addEventListener('click', (event) => {
     const element = cellOf(event.target);
-    if (element && performance.now() - lastPointerAt > 700) handlers.tap(Number(element.dataset.cell));
+    if (element && performance.now() - lastPointerAt > 700) handlers.tap(Number(element.dataset[target]));
   });
   board.addEventListener('contextmenu', (event) => event.preventDefault());
 
