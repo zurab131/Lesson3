@@ -15,9 +15,9 @@ const url = 'http://localhost:4180/';
 const browser = await chromium.launch();
 const progress = Object.fromEntries(Array.from({ length: 17 }, (_, i) => [i, { bestMs: 60000, clean: i % 4 !== 1 }]));
 
-async function phone(theme, locale, sharp = false) {
+async function phone(theme, locale, sharp = false, viewport = { width: 393, height: 780 }) {
   const context = await browser.newContext({
-    viewport: sharp ? { width: 786, height: 1560 } : { width: 393, height: 780 },
+    viewport: sharp ? { width: 786, height: 1560 } : viewport,
     deviceScaleFactor: sharp ? 1 : 2, isMobile: true, hasTouch: true, locale,
   });
   const page = await context.newPage();
@@ -43,6 +43,8 @@ async function phone(theme, locale, sharp = false) {
   return page;
 }
 const go = (page) => page.locator('.advice .primary');
+const journey = (page) => page.locator('.menu .button', { hasText: /^(Путешествие|Journey)/ });
+const play = (page) => page.locator('.menu .button', { hasText: /^(Играть|Play)/ });
 const hint = (page) => page.locator('[data-key="12"]');
 
 /** Читает цифры с экрана и решает поле перебором. */
@@ -84,7 +86,7 @@ async function shots(theme, locale) {
     await page.screenshot({ path: `${out}/${theme}-${locale.slice(0, 2)}-${name}.png` });
   };
   await shot('1-home');
-  await page.locator('.menu .button').first().tap();
+  await play(page).tap();
   await shot('10-tiers');
   await page.locator('.tier').nth(4).tap();
   await deepHint(page, shot);
@@ -93,7 +95,7 @@ async function shots(theme, locale) {
   await page.evaluate(() => localStorage.removeItem('CapacitorStorage.game'));
   await page.reload();
   await page.waitForSelector('.splash', { state: 'detached' });
-  await page.locator('.menu .button').nth(1).tap();
+  await journey(page).tap();
   await shot('2-levels');
   await page.locator('.level.next').tap();
   const answer = await solution(page);
@@ -122,9 +124,19 @@ async function shots(theme, locale) {
     await shot('8-hint-ad');
     await go(page).tap();
     await shot('9-ad');
-    await page.locator('.sheet .quiet').tap();
+    await page.locator('.sheet .quiet').first().tap();
     await page.locator('.advice .quiet').tap();
   }
+  // Ошибки на копии партии: в самой партии их нет.
+  const kept = await page.evaluate(() => localStorage.getItem('CapacitorStorage.game'));
+  await moves(page, 3, answer.map((digit) => (digit % 9) + 1));
+  await shot('12-mistake-3');
+  await page.locator('.bar .icon-button').first().tap();
+  await page.waitForTimeout(200);
+  await page.evaluate((game) => localStorage.setItem('CapacitorStorage.game', game), kept);
+  await page.reload();
+  await page.waitForSelector('.splash', { state: 'detached' });
+  await page.locator('.menu .primary').tap();
   await page.locator('.pause').tap();
   await shot('5-pause');
   await page.locator('.panel .button').nth(3).tap();
@@ -135,6 +147,23 @@ async function shots(theme, locale) {
   await page.waitForSelector('.result');
   await page.waitForTimeout(1600);
   await shot('7-result');
+  await page.context().close();
+}
+
+/** Самый узкий экран: клавиши и выбор после ошибок. */
+async function narrow(locale) {
+  const page = await phone('dark', locale, false, { width: 320, height: 568 });
+  const shot = async (name) => {
+    await page.waitForTimeout(2900);
+    await page.screenshot({ path: `${out}/320-${locale.slice(0, 2)}-${name}.png` });
+  };
+  await shot('1-home');
+  await journey(page).tap();
+  await page.locator('.level.next').tap();
+  await shot('2-keys');
+  const answer = await solution(page);
+  await moves(page, 3, answer.map((digit) => (digit % 9) + 1));
+  await shot('3-mistake-3');
   await page.context().close();
 }
 
@@ -169,7 +198,7 @@ async function deepHint(page, shot) {
 
 async function video() {
   const page = await phone('dark', 'ru-RU', true);
-  await page.locator('.menu .button').nth(1).tap();
+  await journey(page).tap();
   await page.locator('.level').nth(6).tap();
   const cdp = await page.context().newCDPSession(page);
   const folder = mkdtempSync(join(tmpdir(), 'frames-'));
@@ -198,6 +227,6 @@ async function video() {
 }
 
 if (process.argv[2] === 'video') await video();
-else await Promise.all([shots('dark', 'ru-RU'), shots('light', 'ru-RU'), shots('soft', 'en-US'), shots('contrast', 'ru-RU')]);
+else await Promise.all([shots('dark', 'ru-RU'), shots('light', 'ru-RU'), shots('soft', 'en-US'), shots('contrast', 'ru-RU'), narrow('ru-RU'), narrow('en-US')]);
 await browser.close();
 await server.close();

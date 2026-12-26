@@ -1,10 +1,15 @@
-import { HEARTS, MAX_EXTRA, type Before, type Game } from '../engine/game';
+import { HEARTS, type Before, type Game } from '../engine/game';
 import { allDigits, formatGrid, parseGrid } from '../engine/grid';
-import { FREE_HINTS } from './session';
+import { FREE_HINTS, IDLE_LIMIT_MS } from './session';
 import { LEVEL_COUNT, modeGame, TIER_COUNT, type Mode } from '../levels';
 
-/** Вторая версия добавила партии выбранной трудности. Третья — предложение рекламы уже на третьей ошибке. Прежние записи читаются. */
-export const SAVE_VERSION = 3;
+/**
+ * Вторая версия добавила партии выбранной трудности. Третья — предложение рекламы уже на третьей ошибке.
+ * Четвёртая — продолжения без ограничения и время без ходов. Прежние записи читаются.
+ */
+export const SAVE_VERSION = 4;
+/** До четвёртой версии шестая ошибка заканчивала игру. */
+const OLD_LIMIT = 6;
 
 export interface SavedGame {
   game: Game;
@@ -17,10 +22,12 @@ export interface SavedGame {
   /** Игрок попросил заполнить заметки. */
   filled: boolean;
   elapsedMs: number;
+  /** Время с последнего хода; `null` — ходов не было. */
+  idleMs: number | null;
 }
 
 /** Решения в сохранении нет: его находит решатель. */
-export function serializeGame({ game, mode, id, hints, hintExtra, hintAt, filled, elapsedMs }: SavedGame): string {
+export function serializeGame({ game, mode, id, hints, hintExtra, hintAt, filled, elapsedMs, idleMs }: SavedGame): string {
   return JSON.stringify({
     v: SAVE_VERSION,
     mode,
@@ -37,7 +44,14 @@ export function serializeGame({ game, mode, id, hints, hintExtra, hintAt, filled
     hintAt,
     filled,
     elapsedMs,
+    idleMs,
   });
+}
+
+/** Партия, законченная по прежним правилам. Её не продолжают, но и испорченной она не считается. */
+export function isOldLoss(raw: unknown): boolean {
+  const { v, mistakes } = (raw ?? {}) as Record<string, unknown>;
+  return typeof v === 'number' && v < 4 && Array.isArray(mistakes) && mistakes.length >= OLD_LIMIT;
 }
 
 /** Возвращает null, если данные повреждены или внутренне противоречивы. */
@@ -60,7 +74,7 @@ function parseMode(raw: unknown): Mode | null {
 }
 
 function validate(raw: unknown): SavedGame | null {
-  if (typeof raw !== 'object' || raw === null) return null;
+  if (typeof raw !== 'object' || raw === null || isOldLoss(raw)) return null;
   const s = raw as Record<string, unknown>;
   const mode = parseMode(s.mode);
   if (!isCount(s.v) || s.v < 1 || s.v > SAVE_VERSION || typeof s.id !== 'string' || !mode) return null;
@@ -108,7 +122,7 @@ function validate(raw: unknown): SavedGame | null {
   // Раньше третья ошибка рекламы не требовала: в старых записях она считается прощённой.
   const extra = s.extra + (s.v < 3 && s.mistakes.length >= HEARTS ? 1 : 0);
   const beyond = Math.max(0, s.mistakes.length - HEARTS + 1);
-  if (extra > MAX_EXTRA || (extra !== beyond && extra !== beyond - 1)) return null;
+  if (extra !== beyond && extra !== beyond - 1) return null;
   // Каждая ошибка на поле должна быть и в списке ошибок.
   if (!values.every((value, cell) => value === 0 || value === solution[cell] || seen.has(`${cell},${value}`))) return null;
 
@@ -116,6 +130,11 @@ function validate(raw: unknown): SavedGame | null {
   if (!isCount(hints) || !isCount(hintExtra) || hints > FREE_HINTS + hintExtra) return null;
   if (typeof hintAt !== 'string' || typeof filled !== 'boolean') return null;
   if (typeof elapsedMs !== 'number' || !Number.isFinite(elapsedMs) || elapsedMs < 0) return null;
+  // Раньше время без ходов не записывали, а нетронутые партии не сохраняли.
+  const idleMs = s.v < 4 ? 0 : s.idleMs;
+  if (idleMs === null) {
+    if (elapsedMs > 0 || hints > 0 || s.history.length > 0 || s.mistakes.length > 0) return null;
+  } else if (typeof idleMs !== 'number' || !(idleMs >= 0 && idleMs <= IDLE_LIMIT_MS)) return null;
   const game: Game = {
     ...fresh,
     values,
@@ -124,5 +143,5 @@ function validate(raw: unknown): SavedGame | null {
     mistakes: s.mistakes as [number, number][],
     extra,
   };
-  return { game, mode, id: s.id, hints, hintExtra, hintAt, filled, elapsedMs };
+  return { game, mode, id: s.id, hints, hintExtra, hintAt, filled, elapsedMs, idleMs };
 }

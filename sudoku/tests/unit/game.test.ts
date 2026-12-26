@@ -88,9 +88,9 @@ describe('сердечки', () => {
     expect(heartsLeft(game)).toBe(1);
   });
 
-  it('две ошибки проходят, третью, четвёртую и пятую надо простить, шестая заканчивает игру', () => {
+  it('две ошибки проходят, третью и каждую следующую надо простить', () => {
     let game = levelGame(20);
-    const seen = blanks(game).slice(0, 6).map((cell, i) => {
+    const seen = blanks(game).slice(0, 12).map((cell, i) => {
       expect(forgive(game)).toBe(game);
       game = place(game, cell, wrongFor(game, cell));
       expect(heartsLeft(game)).toBe(Math.max(0, 2 - i));
@@ -103,7 +103,7 @@ describe('сердечки', () => {
       }
       return status;
     });
-    expect(seen).toEqual(['playing', 'playing', 'stuck', 'stuck', 'stuck', 'lost']);
+    expect(seen).toEqual(['playing', 'playing', ...Array(10).fill('stuck')]);
     expect(forgive(game)).toBe(game);
   });
 

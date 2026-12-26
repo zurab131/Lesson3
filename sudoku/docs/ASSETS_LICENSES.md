@@ -15,7 +15,8 @@
 
 | Компонент | Лицензия |
 |---|---|
-| Шрифт Manrope и контуры его цифр и букв | SIL OFL 1.1 |
+| Шрифт Unbounded 600, заголовки (`@fontsource/unbounded` 6.0.0, лежит внутри APK) | SIL OFL 1.1 |
+| Шрифт Manrope на заставке и контуры его цифр и букв | SIL OFL 1.1 |
 | Шрифт Inter | SIL OFL 1.1 |
 | Capacitor core, android 9.2.1; app, preferences 9.0.3; haptics 9.0.0 | MIT |
 | Библиотеки AndroidX (`android/variables.gradle`) | Apache 2.0 |

@@ -4,6 +4,7 @@ import { findReasoning, type Clearing, type Reasoning } from '../engine/logic';
 import type { Deduction } from '../engine/solver';
 import { clearingText, formatTime, modeName, type Strings } from '../i18n';
 import type { Cue } from '../platform/feedback';
+import type { Prize, RewardResult } from '../platform/rewards';
 import type { Action, Session } from '../state/session';
 import { hasEffects, HOLD_MS, type Settings } from '../state/settings';
 import { BoardView } from './board';
@@ -29,8 +30,8 @@ export interface GameHandlers {
   cue(cue: Cue): void;
   next(): void;
   again(): void;
-  /** Показывает рекламу. Да — досмотрена, награда заслужена. */
-  watchAd(): Promise<boolean>;
+  /** Показывает рекламу и отвечает, чем она кончилась. */
+  watchAd(prize: Prize): Promise<RewardResult>;
 }
 
 /** Итог ждёт, пока соберётся циферблат. Касание пропускает ожидание. */
@@ -58,6 +59,8 @@ export class GameScreen {
   private messageTimer = 0;
   private finaleTimer = 0;
   private finale = false;
+  /** Ролик уже запрошен: второе касание второго не запросит. */
+  private watching = false;
   private backdrop: HTMLElement | null = null;
 
   constructor(
@@ -237,40 +240,60 @@ export class GameScreen {
     else if (session.status === 'stuck') this.offerChance();
   }
 
-  /** Сердечки кончились: ещё одна попытка за рекламу или конец игры. */
-  private offerChance(): void {
+  /** Сердечки кончились: ещё одна попытка за рекламу или конец игры. Игру заканчивает только сам игрок. */
+  private offerChance(noAd = false): void {
     const { text: t, session, on } = this;
-    const message = [t.thirdMistake, t.fourthMistake, t.fifthMistake][session.game.extra]!;
-    const watch = async () => {
-      if (!(await on.watchAd())) return;
-      session.forgive();
-      this.showKeypad();
-      this.render();
-      on.changed();
-    };
     const end = () => {
+      if (this.watching) return;
       session.giveUp();
       on.cue('over');
       on.changed();
       this.finish();
     };
-    const panel = this.panel('stuck', message, h('button', { class: 'button quiet', onclick: end }, t.giveUp), this.adButton(watch));
-    this.guard(panel);
+    const message = noAd ? t.noAdStuck : t.stuck.replace('%', String(session.game.mistakes.length));
+    this.guard(this.choice('stuck', message, t.continueForAd, () => this.earn('attempt'), t.giveUp, end));
   }
 
-  private offerHint(): void {
-    const { text: t, session, on } = this;
-    const watch = async () => {
-      if (!(await on.watchAd())) return;
-      session.addHint();
+  private offerHint(noAd = false): void {
+    const { text: t } = this;
+    this.choice('advice', noAd ? t.noAdHint : t.noHints, t.hintForAd, () => this.earn('hint'), t.noHint, () => this.closeHint());
+  }
+
+  private async earn(prize: Prize): Promise<void> {
+    const { session, on } = this;
+    const ticket = session.ask(prize);
+    if (!ticket || this.watching) return;
+    this.watching = true;
+    const result = await on.watchAd(prize);
+    this.watching = false;
+    if (result === 'earned' && session.redeem(ticket)) {
       on.changed();
-      this.openHint();
-    };
-    this.panel('advice', t.noHints, this.closeButton(), this.adButton(watch));
+      this.showKeypad();
+      this.render();
+      if (prize === 'hint') this.openHint();
+    } else if (prize === 'attempt') {
+      this.offerChance(result === 'unavailable');
+    } else {
+      this.offerHint(result === 'unavailable');
+    }
   }
 
-  private adButton(watch: () => Promise<void>): HTMLElement {
-    return h('button', { class: 'button primary', onclick: () => void watch() }, icon('play'), this.text.watch);
+  /**
+   * Выбор за рекламу или без неё. Карточка растёт вверх, поле под ней не сдвигается.
+   * Третьей кнопкой, между этими двумя, встанет будущая покупка «Играть без рекламы».
+   */
+  private choice(kind: 'advice' | 'stuck', message: string, ad: string, watch: () => void, refusal: string, refuse: () => void): HTMLElement {
+    clear(this.dock);
+    const main = h('button', { class: 'button primary', onclick: watch }, icon('play'), h('span', {}, ad));
+    const card = h(
+      'section',
+      { class: `choice ${kind}` },
+      h('p', { role: 'status' }, message),
+      h('div', { class: 'menu' }, main, h('button', { class: 'button quiet', onclick: refuse }, refusal)),
+    );
+    this.dock.append(card);
+    main.focus({ preventScroll: true });
+    return card;
   }
 
   /** Верная цифра: закончена ли с ней область или сама цифра. */
@@ -415,7 +438,7 @@ export class GameScreen {
 
   private advise(message: string, action: string | null, run: (() => void) | null): void {
     const go = action && run ? h('button', { class: 'button primary', onclick: () => run() }, action) : null;
-    this.panel('advice', message, this.closeButton(), go);
+    this.advicePanel(message, this.closeButton(), go);
   }
 
   private closeButton(): HTMLElement {
@@ -423,12 +446,11 @@ export class GameScreen {
   }
 
   /** Сообщение и две кнопки на месте клавиш. */
-  private panel(kind: 'advice' | 'stuck', message: string, quiet: HTMLElement, main: HTMLElement | null): HTMLElement {
+  private advicePanel(message: string, quiet: HTMLElement, main: HTMLElement | null): void {
     clear(this.dock);
-    const panel = h('section', { class: `message-panel ${kind}` }, h('p', { role: 'status' }, message), h('div', { class: 'pair' }, quiet, main));
+    const panel = h('section', { class: 'message-panel advice' }, h('p', { role: 'status' }, message), h('div', { class: 'pair' }, quiet, main));
     this.dock.append(panel);
     main?.focus({ preventScroll: true });
-    return panel;
   }
 
   private closeHint(): void {

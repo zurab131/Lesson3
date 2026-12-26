@@ -25,7 +25,7 @@ function setBars(color: string, dark: boolean): void {
 }
 
 // Шрифт заголовков нужен сразу, иначе название мигнёт при первом показе.
-void document.fonts.load('700 1em "Manrope"', 'CС').catch(() => undefined);
+for (const font of ['600 1em "Unbounded"', '700 1em "Manrope"']) void document.fonts.load(font, 'CС').catch(() => undefined);
 
 void new SudokuApp(document.getElementById('app')!, {
   store: deviceStore,

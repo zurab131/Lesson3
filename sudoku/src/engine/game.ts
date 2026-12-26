@@ -1,12 +1,10 @@
 import { bit, shapeOf, type Shape } from './grid';
 import { candidates, findSolutions } from './solver';
 
-/** `stuck` — сердечки кончились, игрок решает: ещё одна попытка за рекламу или конец игры. */
+/** `stuck` — сердечки кончились, игрок решает: ещё одна попытка за рекламу или конец игры. `lost` — он выбрал конец, сами ошибки игру не заканчивают. */
 export type Status = 'playing' | 'stuck' | 'won' | 'lost';
 /** Третья ошибка забирает последнее сердечко и останавливает игру. */
 export const HEARTS = 3;
-/** Третью, четвёртую и пятую ошибку прощает просмотр рекламы. Шестая заканчивает игру. */
-export const MAX_EXTRA = 3;
 
 /** Какой была клетка до хода. */
 export type Before = readonly [cell: number, value: number, notes: number];
@@ -44,7 +42,6 @@ export function newGame(givens: readonly number[]): Game {
 export const heartsLeft = (game: Game): number => Math.max(0, HEARTS - game.mistakes.length);
 
 export function statusOf(game: Game): Status {
-  if (game.mistakes.length >= HEARTS + MAX_EXTRA) return 'lost';
   if (game.mistakes.length >= HEARTS + game.extra) return 'stuck';
   return game.values.every((value, cell) => value === game.solution[cell]) ? 'won' : 'playing';
 }
@@ -87,7 +84,7 @@ export function place(game: Game, cell: number, digit: number): Game {
   return { ...next, mistakes: [...game.mistakes, [cell, digit]] };
 }
 
-/** Прощает ошибку, на которой игра остановилась. */
+/** Прощает ошибку, на которой игра остановилась: до следующей новой ошибки. Число продолжений не ограничено. */
 export const forgive = (game: Game): Game => (statusOf(game) === 'stuck' ? { ...game, extra: game.extra + 1 } : game);
 
 /** Ставит или убирает заметку в пустой клетке. */

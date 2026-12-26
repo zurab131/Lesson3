@@ -2,10 +2,11 @@ import * as fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
 import { statusOf } from '../../src/engine/game';
 import { LEVEL_COUNT, levelGame, TIER_COUNT, type Mode } from '../../src/levels';
+import { askReward, type RewardEvents } from '../../src/platform/rewards';
 import { QueuedWriter } from '../../src/platform/storage';
 import { parseFree, recordFree, skipFree } from '../../src/state/free';
 import { isUnlocked, nextLevel, parseProgress, recordLevel, starCount } from '../../src/state/progress';
-import { parseGame, serializeGame } from '../../src/state/save';
+import { isOldLoss, parseGame, serializeGame } from '../../src/state/save';
 import { Session, type Action } from '../../src/state/session';
 import { DEFAULT_SETTINGS, parseSettings } from '../../src/state/settings';
 
@@ -16,6 +17,13 @@ const fakeClock = () => {
 const round = (session: Session) => parseGame(serializeGame(session.snapshot()));
 const level = (index: number): Mode => ({ kind: 'level', index });
 const blank = (level: number, skip = 0) => levelGame(level).givens.flatMap((v, c) => (v ? [] : [c]))[skip]!;
+
+const miss = (session: Session, skip = 0) => {
+  const { givens, solution, shape } = session.game;
+  const cell = givens.flatMap((v, c) => (v ? [] : [c]))[skip]!;
+  return session.dispatch({ type: 'place', cell, digit: (solution[cell]! % shape.size) + 1 });
+};
+const reward = (session: Session, prize: 'attempt' | 'hint') => session.redeem(session.ask(prize)!);
 
 const action = fc.oneof(
   fc.record({ type: fc.constantFrom('place' as const, 'note' as const), cell: fc.nat(80), digit: fc.integer({ min: 1, max: 9 }) }),
@@ -62,15 +70,55 @@ describe('сохранение', () => {
     won.game.solution.forEach((digit, cell) => won.dispatch({ type: 'place', cell, digit }));
     expect(won.status).toBe('won');
     expect(round(won)).toEqual(won.snapshot());
-    const lost = Session.start(level(25), 'id', () => 0);
-    for (let i = 0; i < 6; i++) {
-      const cell = blank(25, i);
-      lost.dispatch({ type: 'place', cell, digit: (lost.game.solution[cell]! % 9) + 1 });
-      expect(round(lost)).toEqual(lost.snapshot());
-      lost.forgive();
+  });
+
+  it('партия с двадцатью ошибками, продолжениями и советами читается', () => {
+    const session = Session.start(level(25), 'id', () => 0);
+    for (let i = 0; i < 20; i++) {
+      miss(session, i);
+      expect(session.status).toBe(i < 2 ? 'playing' : 'stuck');
+      expect(round(session)).toEqual(session.snapshot());
+      if (i >= 2) expect(reward(session, 'attempt')).toBe(true);
+      if (session.hintsLeft <= 0) expect(reward(session, 'hint')).toBe(true);
+      expect(session.useHint()).toBe(true);
+      expect(round(session)).toEqual(session.snapshot());
     }
-    expect(lost.status).toBe('lost');
-    expect(round(lost)).toEqual(lost.snapshot());
+    expect([session.game.extra, session.snapshot().hints, session.snapshot().hintExtra]).toEqual([18, 20, 17]);
+  });
+
+  it('законченная по старым правилам партия не оживает, но и порчей не считается', () => {
+    const session = Session.start(level(25), 'id', () => 0);
+    for (let i = 0; i < 6; i++) {
+      miss(session, i);
+      if (i >= 2 && i < 5) reward(session, 'attempt');
+    }
+    const now = JSON.parse(serializeGame(session.snapshot())) as Record<string, unknown>;
+    expect(parseGame(JSON.stringify(now))).toEqual(session.snapshot());
+    expect(isOldLoss(now)).toBe(false);
+    for (const [v, extra] of [[1, 2], [2, 2], [3, 3]]) {
+      const old = { ...now, v, extra };
+      expect(parseGame(JSON.stringify(old))).toBeNull();
+      expect(isOldLoss(old)).toBe(true);
+    }
+  });
+
+  it('партия 0.1.2 с пятью ошибками сохраняет поле, заметки, время и прощённые ошибки', () => {
+    const session = Session.start(level(25), 'id', () => 0);
+    session.dispatch({ type: 'note', cell: blank(25, 9), digit: 4 });
+    for (let i = 0; i < 5; i++) {
+      miss(session, i);
+      if (i >= 2) reward(session, 'attempt');
+    }
+    const old: Record<string, unknown> = { ...(JSON.parse(serializeGame(session.snapshot())) as object), v: 3, elapsedMs: 77_000 };
+    delete old.idleMs;
+    const saved = parseGame(JSON.stringify(old))!;
+    expect(saved).toEqual({ ...session.snapshot(), elapsedMs: 77_000 });
+    const next = Session.restore(saved, () => 0);
+    next.resume();
+    miss(next, 5);
+    expect([next.status, next.game.mistakes.length]).toEqual(['stuck', 6]);
+    expect(reward(next, 'attempt')).toBe(true);
+    expect(next.status).toBe('playing');
   });
 
   it('порченые данные отвергаются, а не ломают игру', () => {
@@ -92,6 +140,7 @@ describe('сохранение', () => {
       { history: [[[given, 0, 0]]] }, { history: [[]] }, { history: [[[cell, 10, 0]]] }, { history: 'x' },
       { mistakes: [[cell, session.game.solution[cell]]] }, { mistakes: [[cell, Number(wrong)], [cell, Number(wrong)]] },
       { hints: -1 }, { hints: 4 }, { hintExtra: -1 }, { hintAt: 5 }, { extra: 1 }, { extra: undefined }, { filled: 1 }, { elapsedMs: -5 }, { elapsedMs: null },
+      { idleMs: null }, { idleMs: undefined }, { idleMs: -1 }, { idleMs: 120_001 },
     ];
     for (const change of bad) expect(parseGame(JSON.stringify({ ...good, ...change })), JSON.stringify(change)).toBeNull();
     for (const junk of ['', '{', 'null', '[]', '5', '"x"']) expect(parseGame(junk)).toBeNull();
@@ -103,6 +152,7 @@ describe('партия', () => {
     const { clock, pass } = fakeClock();
     const session = Session.start(level(0), 'id', clock);
     session.resume();
+    session.dispatch({ type: 'fill' });
     pass(1000);
     session.pause();
     pass(5000);
@@ -120,8 +170,8 @@ describe('партия', () => {
     const { clock, pass } = fakeClock();
     const first = Session.start(level(20), 'id', clock);
     first.resume();
-    pass(3000);
     first.dispatch({ type: 'note', cell: blank(20), digit: 1 });
+    pass(3000);
     const second = Session.restore(round(first)!, clock);
     pass(4000);
     expect(second.isPaused).toBe(true);
@@ -163,7 +213,7 @@ describe('партия', () => {
     }
     for (let i = 3; i < 7; i++) {
       expect(session.useHint()).toBe(false);
-      session.addHint();
+      expect(reward(session, 'hint')).toBe(true);
       expect(round(session)).toEqual(session.snapshot());
       expect(session.useHint()).toBe(true);
       step(i);
@@ -178,7 +228,7 @@ describe('партия', () => {
     for (let i = 0; i < 3; i++) session.dispatch({ type: 'place', cell: blank(20, i), digit: (session.game.solution[blank(20, i)]! % 9) + 1 });
     pass(1000);
     expect([session.status, session.isInProgress, session.elapsedMs]).toEqual(['stuck', true, 0]);
-    session.forgive();
+    expect(reward(session, 'attempt')).toBe(true);
     pass(1000);
     expect([session.status, session.elapsedMs]).toEqual(['playing', 1000]);
   });
@@ -201,7 +251,7 @@ describe('партия', () => {
       for (let i = 0; i < mistakes; i++) {
         const cell = blank(25, i);
         session.dispatch({ type: 'place', cell, digit: (session.game.solution[cell]! % 9) + 1 });
-        session.forgive();
+        if (session.status === 'stuck') reward(session, 'attempt');
       }
       for (const v of [1, 2]) {
         const old = parseGame(JSON.stringify({ ...(JSON.parse(serializeGame(session.snapshot())) as object), v, extra }));
@@ -215,6 +265,182 @@ describe('партия', () => {
     expect(session.isInProgress).toBe(false);
     session.dispatch({ type: 'note', cell: blank(20), digit: 1 });
     expect(session.isInProgress).toBe(true);
+  });
+});
+
+describe('время по ходам (QA-01)', () => {
+  const start = () => {
+    const time = fakeClock();
+    const session = Session.start(level(20), 'id', time.clock);
+    session.resume();
+    return { session, ...time };
+  };
+  const note = (session: Session, digit = 1) => session.dispatch({ type: 'note', cell: blank(20), digit });
+
+  it('до первого хода стоит на нуле, сколько ни думай, и после паузы тоже', () => {
+    const { session, pass } = start();
+    pass(500_000);
+    session.pause();
+    session.resume();
+    pass(5000);
+    expect([session.elapsedMs, session.isStarted]).toEqual([0, false]);
+    session.dispatch({ type: 'erase', cell: blank(20) });
+    pass(5000);
+    expect(session.elapsedMs, 'пустое стирание — не ход').toBe(0);
+    note(session);
+    expect(session.elapsedMs).toBe(0);
+    pass(1000);
+    expect(session.elapsedMs).toBe(1000);
+  });
+
+  it.each([[119_000, 119_000], [120_000, 120_000], [121_000, 120_000], [9_000_000, 120_000]])('через %i мс без ходов показывает %i', (wait, shown) => {
+    const { session, pass } = start();
+    note(session);
+    pass(wait);
+    expect(session.elapsedMs).toBe(shown);
+    expect(session.elapsedMs).toBe(shown);
+    note(session, 2);
+    expect(session.elapsedMs, 'ход не приписывает пропущенное').toBe(shown);
+    pass(3000);
+    expect(session.elapsedMs, 'после хода время идёт снова').toBe(shown + 3000);
+  });
+
+  it('каждый ход, отмена и совет отсчитывают две минуты заново', () => {
+    const { session, pass } = start();
+    note(session);
+    for (const move of [() => note(session, 2), () => session.dispatch({ type: 'undo' }), () => session.useHint()]) {
+      pass(119_000);
+      expect(move()).toBe(true);
+    }
+    pass(500_000);
+    expect(session.elapsedMs).toBe(3 * 119_000 + 120_000);
+  });
+
+  it('пауза и фон времени не дают и две минуты не обнуляют', () => {
+    const { session, pass } = start();
+    note(session);
+    pass(100_000);
+    session.pause();
+    pass(700_000);
+    expect(session.elapsedMs).toBe(100_000);
+    session.resume();
+    pass(700_000);
+    expect(session.elapsedMs).toBe(120_000);
+    session.pause();
+    session.resume();
+    pass(5000);
+    expect(session.elapsedMs, 'замершее время пауза не запускает').toBe(120_000);
+    note(session, 2);
+    pass(10);
+    expect(session.elapsedMs).toBe(120_010);
+  });
+
+  it('сохранение помнит и время, и простой', () => {
+    const { session, pass, clock } = start();
+    note(session);
+    pass(110_000);
+    const saved = round(session)!;
+    expect(saved).toMatchObject({ elapsedMs: 110_000, idleMs: 110_000 });
+    pass(60_000);
+    const next = Session.restore(saved, clock);
+    next.resume();
+    pass(60_000);
+    expect(next.elapsedMs).toBe(120_000);
+    expect(round(next)).toMatchObject({ elapsedMs: 120_000, idleMs: 120_000 });
+  });
+
+  it('итог не растёт после последнего хода и не включает простой', () => {
+    const { session, pass } = start();
+    note(session);
+    pass(300_000);
+    session.game.solution.forEach((digit, cell) => session.dispatch({ type: 'place', cell, digit }));
+    pass(50_000);
+    expect([session.status, session.elapsedMs]).toEqual(['won', 120_000]);
+  });
+});
+
+describe('награда за рекламу', () => {
+  const stuck = (id = 'id') => {
+    const session = Session.start(level(20), id, () => 0);
+    for (let i = 0; i < 3; i++) miss(session, i);
+    return session;
+  };
+
+  it('одно продолжение — одна попытка, и так без конца', () => {
+    const session = stuck();
+    for (let i = 3; i < 30; i++) {
+      expect([session.status, session.isFinished, session.isInProgress]).toEqual(['stuck', false, true]);
+      expect(miss(session, i), 'пока выбор не сделан, хода нет').toBe(false);
+      expect(session.dispatch({ type: 'undo' })).toBe(false);
+      expect(reward(session, 'attempt')).toBe(true);
+      expect([session.status, session.hearts]).toEqual(['playing', 0]);
+      miss(session, i);
+    }
+    session.giveUp();
+    expect([session.status, session.isClean]).toEqual(['lost', false]);
+  });
+
+  it('та же ошибка, отмена, стирание и заметка попытку не тратят', () => {
+    const session = stuck();
+    reward(session, 'attempt');
+    const cell = blank(20, 2);
+    const digit = session.game.values[cell]!;
+    for (const step of [
+      { type: 'undo' }, { type: 'place', cell, digit }, { type: 'erase', cell }, { type: 'note', cell, digit }, { type: 'place', cell, digit },
+    ] as const) {
+      expect(session.dispatch(step)).toBe(true);
+      expect([session.status, session.game.mistakes.length, session.hearts]).toEqual(['playing', 3, 0]);
+    }
+    miss(session, 3);
+    expect(session.status).toBe('stuck');
+  });
+
+  it('запрос действует один раз и только в своей партии', () => {
+    const session = stuck();
+    const ticket = session.ask('attempt')!;
+    const other = stuck('other');
+    expect(other.redeem(ticket)).toBe(false);
+    expect([other.status, other.game.extra]).toEqual(['stuck', 0]);
+    expect([session.redeem(ticket), session.redeem(ticket), session.game.extra]).toEqual([true, false, 1]);
+    miss(session, 3);
+    expect(session.redeem(ticket), 'старая награда не прощает новую ошибку').toBe(false);
+    const late = session.ask('attempt')!;
+    session.giveUp();
+    expect(session.redeem(late), 'законченная игра не оживает').toBe(false);
+    expect(session.status).toBe('lost');
+  });
+
+  it('просить не о чем — запроса нет; награды не смешиваются', () => {
+    const session = Session.start(level(20), 'id', () => 0);
+    expect([session.ask('attempt'), session.ask('hint')]).toEqual([null, null]);
+    expect(stuck().ask('hint')).toBeNull();
+    for (let i = 0; i < 3; i++) {
+      session.useHint();
+      session.dispatch({ type: 'place', cell: blank(20, i), digit: session.game.solution[blank(20, i)]! });
+    }
+    const ticket = session.ask('hint')!;
+    expect([session.redeem(ticket), session.redeem(ticket), session.hintsLeft, session.game.extra]).toEqual([true, false, 1, 0]);
+  });
+
+  it('ответ один, сколько бы событий ни прислал ролик', async () => {
+    const run = (play: (on: RewardEvents) => void) => askReward({ show: (_, on) => play(on) }, 'attempt');
+    expect(await run((on) => { on.earned(); on.earned(); on.closed(); on.closed(); on.unavailable(); })).toBe('earned');
+    expect(await run((on) => { on.closed(); on.earned(); on.closed(); })).toBe('closed');
+    expect(await run((on) => { on.unavailable(); on.earned(); on.closed(); })).toBe('unavailable');
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    expect(await run(() => { throw new Error('нет сети'); })).toBe('unavailable');
+  });
+
+  it('пока ролик не закрыт, ответа нет', async () => {
+    let on!: RewardEvents;
+    let answer = '';
+    const wait = askReward({ show: (_, events) => (on = events) }, 'hint').then((result) => (answer = result));
+    on.earned();
+    await Promise.resolve();
+    expect(answer).toBe('');
+    on.closed();
+    await wait;
+    expect(answer).toBe('earned');
   });
 });
 

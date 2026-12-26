@@ -12,6 +12,7 @@ import {
 } from '../engine/game';
 import { formatGrid } from '../engine/grid';
 import { modeGame, type Mode } from '../levels';
+import type { Prize } from '../platform/rewards';
 import type { SavedGame } from './save';
 
 export type Action =
@@ -21,6 +22,17 @@ export type Action =
 
 /** Бесплатные советы на поле. Каждый следующий — за просмотр рекламы. */
 export const FREE_HINTS = 3;
+
+/** Столько время идёт без ходов, потом замирает до следующего хода. */
+export const IDLE_LIMIT_MS = 120_000;
+
+/** Право на одну награду: только этой партии и только за этот запрос. */
+export interface Ticket {
+  readonly game: string;
+  readonly prize: Prize;
+  /** Сколько таких наград уже было. */
+  readonly after: number;
+}
 
 /** Монотонные часы, мс. */
 export type Clock = () => number;
@@ -43,11 +55,13 @@ export class Session {
     private hintAt: string,
     private filled: boolean,
     private accumulatedMs: number,
+    /** Сколько времени прошло с последнего хода. `null` — ходов ещё не было, время не начиналось. */
+    private idleMs: number | null,
     private readonly clock: Clock,
   ) {}
 
   static start(mode: Mode, id: string, clock: Clock): Session {
-    return new Session(modeGame(mode), mode, id, 0, 0, '', false, 0, clock);
+    return new Session(modeGame(mode), mode, id, 0, 0, '', false, 0, null, clock);
   }
 
   /** Восстановленная партия всегда стоит на паузе. */
@@ -61,6 +75,7 @@ export class Session {
       saved.hintAt,
       saved.filled,
       saved.elapsedMs,
+      saved.idleMs,
       clock,
     );
     session.paused = true;
@@ -102,8 +117,7 @@ export class Session {
 
   /** Игрок что-то сделал, и партию есть смысл продолжать. */
   get isStarted(): boolean {
-    const { history, mistakes } = this.current;
-    return history.length > 0 || mistakes.length > 0 || this.hintCount > 0;
+    return this.idleMs !== null;
   }
 
   get isInProgress(): boolean {
@@ -111,12 +125,13 @@ export class Session {
   }
 
   get elapsedMs(): number {
-    const running = this.runningSince === null ? 0 : Math.max(0, this.clock() - this.runningSince);
-    return this.accumulatedMs + running;
+    return this.accumulatedMs + this.runMs;
   }
 
-  get isRunning(): boolean {
-    return this.runningSince !== null;
+  /** Время с последней остановки счёта, не больше двух минут без ходов. */
+  private get runMs(): number {
+    if (this.runningSince === null) return 0;
+    return Math.min(Math.max(0, this.clock() - this.runningSince), IDLE_LIMIT_MS - this.idleMs!);
   }
 
   dispatch(action: Action): boolean {
@@ -125,7 +140,7 @@ export class Session {
     if (next === this.current) return false;
     this.current = next;
     if (action.type === 'fill') this.filled = true;
-    this.syncTimer();
+    this.moved();
     return true;
   }
 
@@ -136,26 +151,36 @@ export class Session {
     if (this.hintsLeft <= 0) return false;
     this.hintCount++;
     this.hintAt = now;
+    this.moved();
     return true;
   }
 
-  /** Награда за просмотр рекламы: ещё один совет. */
-  addHint(): void {
-    this.hintExtra++;
+  /** Запрос награды. Если просить не о чем, его нет. */
+  ask(prize: Prize): Ticket | null {
+    const needed = prize === 'attempt' ? this.status === 'stuck' : this.status === 'playing' && this.hintsLeft <= 0;
+    return needed ? { game: this.id, prize, after: this.given(prize) } : null;
   }
 
-  /** Награда за просмотр рекламы: ошибка прощена, игра идёт дальше. */
-  forgive(): void {
-    this.current = forgive(this.current);
+  /** Выдаёт ровно одну попытку или один совет. Чужой, старый и уже использованный запрос ничего не даёт. */
+  redeem(ticket: Ticket): boolean {
+    const { game, prize, after } = ticket;
+    if (game !== this.id || after !== this.given(prize) || !this.ask(prize)) return false;
+    if (prize === 'hint') this.hintExtra++;
+    else this.current = forgive(this.current);
     this.syncTimer();
+    return true;
   }
 
-  /** Игрок отказался от рекламы: игра окончена. */
+  private given(prize: Prize): number {
+    return prize === 'attempt' ? this.current.extra : this.hintExtra;
+  }
+
+  /** Игрок сам закончил игру. */
   giveUp(): void {
     if (this.status === 'stuck') this.declined = true;
   }
 
-  /** Поле показано. Дальше время идёт: над судоку думают и до первого хода. */
+  /** Поле показано. Время идёт, если первый ход уже был и две минуты без ходов не прошли. */
   resume(): void {
     this.paused = false;
     this.syncTimer();
@@ -176,17 +201,23 @@ export class Session {
       hintAt: this.hintAt,
       filled: this.filled,
       elapsedMs: Math.round(this.elapsedMs),
+      idleMs: this.idleMs === null ? null : Math.round(this.idleMs + this.runMs),
     };
   }
 
+  /** Игрок сделал ход или взял совет: время идёт, две минуты отсчитываются заново. */
+  private moved(): void {
+    this.syncTimer();
+    this.idleMs = 0;
+    this.syncTimer();
+  }
+
+  /** Записывает прошедшее время и решает, идёт ли оно дальше. */
   private syncTimer(): void {
-    const shouldRun = !this.paused && this.status === 'playing';
-    if (shouldRun && this.runningSince === null) {
-      this.runningSince = this.clock();
-    } else if (!shouldRun && this.runningSince !== null) {
-      this.accumulatedMs = this.elapsedMs;
-      this.runningSince = null;
-    }
+    const run = this.runMs;
+    this.accumulatedMs += run;
+    if (this.idleMs !== null) this.idleMs += run;
+    this.runningSince = this.idleMs !== null && !this.paused && this.status === 'playing' ? this.clock() : null;
   }
 }
 

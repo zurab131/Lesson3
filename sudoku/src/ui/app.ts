@@ -3,10 +3,11 @@ import { dictionaries, formatTime, modeName, resolveLanguage, type Strings } fro
 import { CHAPTERS, LEVEL_COUNT, TIER_COUNT, type Mode } from '../levels';
 import type { Cue, Feedback } from '../platform/feedback';
 import type { Lifecycle } from '../platform/lifecycle';
+import { askReward, type Prize, type RewardEvents, type RewardResult, type RewardSource } from '../platform/rewards';
 import { QueuedWriter, type KeyValueStore } from '../platform/storage';
 import { parseFree, recordFree, skipFree, type Free } from '../state/free';
 import { doneCount, isUnlocked, nextLevel, parseProgress, recordLevel, type Progress } from '../state/progress';
-import { parseGame, serializeGame } from '../state/save';
+import { isOldLoss, parseGame, serializeGame } from '../state/save';
 import { Session, type Clock } from '../state/session';
 import { hasEffects, HOLDS, isSoft, parseSettings, THEMES, type Settings } from '../state/settings';
 import { clear, h } from './dom';
@@ -39,6 +40,8 @@ export class SudokuApp {
   private gameScreen: GameScreen | null = null;
   private screen: Screen = 'home';
   private damaged = false;
+  /** Пробное окно вместо рекламы. Настоящий источник заменит только его. */
+  private readonly rewards: RewardSource = { show: (_, on) => this.showTestAd(on) };
   private sheet: { element: HTMLElement; back: () => void; from: Element | null } | null = null;
 
   constructor(private readonly root: HTMLElement, private readonly platform: AppPlatform) {
@@ -53,7 +56,7 @@ export class SudokuApp {
     if (game) {
       const saved = parseGame(JSON.stringify(game));
       if (saved) this.session = Session.restore(saved, this.platform.clock);
-      this.damaged = !saved;
+      this.damaged = !saved && !isOldLoss(game);
     }
     this.applyLook();
     this.platform.lifecycle.onHide(() => this.handleHide());
@@ -144,8 +147,8 @@ export class SudokuApp {
         'nav',
         { class: 'menu' },
         started ? button(t.continue, () => this.resumeGame(), modeName(t, started.mode), 'primary') : null,
-        button(t.play, () => this.showTiers(), this.free.last === null ? '' : t.tiers[this.free.last], started ? '' : 'primary'),
-        button(t.journey, () => this.showLevels(), `${doneCount(progress)} / ${LEVEL_COUNT}`),
+        button(t.journey, () => this.showLevels(), `${doneCount(progress)} / ${LEVEL_COUNT}`, started ? '' : 'primary'),
+        button(t.play, () => this.showTiers(), this.free.last === null ? '' : t.tiers[this.free.last]),
         h('div', { class: 'menu-row' }, button(t.settings, () => this.openSettings(), '', 'quiet'), button(t.help, () => this.openHelp(), '', 'quiet')),
       ),
     );
@@ -279,7 +282,7 @@ export class SudokuApp {
       cue: (cue) => this.cue(cue),
       next: () => (next ? this.startGame(next) : this.showLevels()),
       again: () => this.startGame(mode),
-      watchAd: () => this.watchAd(),
+      watchAd: (prize) => this.watchAd(prize),
     });
     this.show('game', screen.element);
     this.gameScreen = screen;
@@ -302,41 +305,49 @@ export class SudokuApp {
     this.saveGame();
   }
 
-  /**
-   * Пробная реклама: настоящая появится, когда владелец выберет рекламную сеть.
-   * Её показ заменит только эту функцию; ответ «да» означает, что ролик досмотрен.
-   */
-  private watchAd(): Promise<boolean> {
-    const { session, gameScreen, text: t } = this;
+  /** Пока ролик на экране, партия стоит: ни время, ни ходы не идут. */
+  private async watchAd(prize: Prize): Promise<RewardResult> {
+    const { session, gameScreen } = this;
     session?.pause();
     gameScreen?.cover(true);
-    return new Promise((resolve) => {
-      let left = AD_SECONDS;
-      const count = h('p', { class: 'ad-count', role: 'timer' }, String(left));
-      const reward = h('button', { class: 'button primary', disabled: true, onclick: () => end(true) }, t.adReward);
-      const timer = window.setInterval(() => {
-        if (document.visibilityState === 'hidden') return;
-        left--;
-        count.textContent = left > 0 ? String(left) : '✓';
-        if (left > 0) return;
-        window.clearInterval(timer);
-        reward.disabled = false;
-      }, 1000);
-      const end = (watched: boolean) => {
-        window.clearInterval(timer);
-        this.dismissSheet();
-        gameScreen?.cover(false);
-        session?.resume();
-        resolve(watched);
-      };
-      this.openSheet(
-        t.adTitle,
-        () => end(false),
-        h('p', { class: 'hint' }, t.adHint),
-        count,
-        h('div', { class: 'menu' }, reward, h('button', { class: 'button quiet', onclick: () => end(false) }, t.adSkip)),
-      );
-    });
+    this.saveGame();
+    const result = await askReward(this.rewards, prize);
+    gameScreen?.cover(false);
+    session?.resume();
+    return result;
+  }
+
+  private showTestAd(on: RewardEvents): void {
+    const t = this.text;
+    let left = AD_SECONDS;
+    const count = h('p', { class: 'ad-count', role: 'timer' }, String(left));
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'hidden') return;
+      left--;
+      count.textContent = left > 0 ? String(left) : '✓';
+      if (left > 0) return;
+      window.clearInterval(timer);
+      reward.disabled = false;
+    }, 1000);
+    const end = (...events: (keyof RewardEvents)[]) => {
+      window.clearInterval(timer);
+      this.dismissSheet();
+      for (const event of events) on[event]();
+    };
+    const reward = h('button', { class: 'button primary', disabled: true, onclick: () => end('earned', 'closed') }, t.adReward);
+    this.openSheet(
+      t.adTitle,
+      () => end('closed'),
+      h('p', { class: 'hint' }, t.adHint),
+      count,
+      h(
+        'div',
+        { class: 'menu' },
+        reward,
+        h('button', { class: 'button quiet', onclick: () => end('closed') }, t.adSkip),
+        h('button', { class: 'button quiet', onclick: () => end('unavailable') }, t.adNone),
+      ),
+    );
   }
 
   private leaveGame(): void {
