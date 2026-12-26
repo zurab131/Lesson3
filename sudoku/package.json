@@ -23,7 +23,8 @@
   },
   "devDependencies": {
     "@capacitor/cli": "9.2.1",
-    "@fontsource/unbounded": "6.0.0",
+    "@fontsource/inter": "6.0.0",
+    "@fontsource/manrope": "6.0.0",
     "@playwright/test": "1.63.0",
     "@types/node": "24.19.5",
     "fast-check": "5.0.1",

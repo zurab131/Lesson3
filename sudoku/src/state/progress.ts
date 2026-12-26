@@ -1,8 +1,8 @@
-import { LEVEL_COUNT, PICTURE_COUNT, PICTURE_SIZE } from '../levels';
+import { LEVEL_COUNT } from '../levels';
 
 export interface LevelResult {
   bestMs: number;
-  /** Пройден хотя бы раз без подсказок и отмен. */
+  /** Пройден хотя бы раз без советов и ошибок. */
   clean: boolean;
 }
 export type Progress = Readonly<Record<number, LevelResult>>;
@@ -14,14 +14,6 @@ export const doneCount = (progress: Progress): number => Object.keys(progress).l
 export const starCount = (progress: Progress): number =>
   Object.values(progress).filter((result) => result.clean).length;
 
-/** Какие части картины собраны: по одной за каждый из пяти её уровней. */
-export const pictureParts = (progress: Progress, picture: number): boolean[] =>
-  Array.from({ length: PICTURE_SIZE }, (_, part) => picture * PICTURE_SIZE + part in progress);
-export const isPictureDone = (progress: Progress, picture: number): boolean =>
-  pictureParts(progress, picture).every(Boolean);
-export const pictureCount = (progress: Progress): number =>
-  Array.from({ length: PICTURE_COUNT }, (_, i) => i).filter((i) => isPictureDone(progress, i)).length;
-
 export const isUnlocked = (progress: Progress, index: number): boolean =>
   index in progress || index < doneCount(progress) + OPEN_AHEAD;
 
@@ -32,7 +24,7 @@ export function nextLevel(progress: Progress): number | null {
 }
 
 /**
- * Время без подсказок всегда важнее времени с ними. Повторный вызов с тем же
+ * Чистое прохождение всегда важнее прохождения с помощью или ошибками. Повторный вызов с тем же
  * результатом ничего не меняет.
  */
 export function recordLevel(progress: Progress, index: number, ms: number, clean: boolean): Progress {

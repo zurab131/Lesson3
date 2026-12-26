@@ -1,53 +1,64 @@
-export const MAX_SIDE = 100;
-
-export type Status = 'ready' | 'playing' | 'won' | 'lost';
-
-/** 0 — готовый расклад уровня, 1 — случайный (v0.1), 2 — решаемый без угадывания. */
-export type Generator = 0 | 1 | 2;
-
-export interface Config {
-  readonly width: number;
-  readonly height: number;
-  readonly mines: number;
+/** Поле судоку: сторона и размер блока. Клетки нумеруются по рядам слева направо. */
+export interface Shape {
+  readonly size: number;
+  readonly boxWidth: number;
+  readonly boxHeight: number;
+  readonly rows: readonly (readonly number[])[];
+  readonly columns: readonly (readonly number[])[];
+  readonly boxes: readonly (readonly number[])[];
+  /** Все соседи клетки: её ряд, столбец и блок без неё самой. */
+  readonly peers: readonly (readonly number[])[];
 }
 
-export interface Game {
-  readonly config: Config;
-  readonly seed: string;
-  readonly generator: Generator;
-  readonly firstCell: number | null;
-  readonly mines: ReadonlySet<number> | null;
-  readonly revealed: ReadonlySet<number>;
-  readonly flagged: ReadonlySet<number>;
-  readonly explodedCell: number | null;
-  readonly status: Status;
+export type Size = 4 | 6 | 9;
+
+function createShape(size: Size, boxWidth: number, boxHeight: number): Shape {
+  const line = Array.from({ length: size }, (_, i) => i);
+  const rows = line.map((y) => line.map((x) => y * size + x));
+  const columns = line.map((x) => line.map((y) => y * size + x));
+  const perRow = size / boxWidth;
+  const boxes = line.map((box) => {
+    const left = (box % perRow) * boxWidth;
+    const top = Math.floor(box / perRow) * boxHeight;
+    return line.map((i) => (top + Math.floor(i / boxWidth)) * size + left + (i % boxWidth));
+  });
+  const units = [...rows, ...columns, ...boxes];
+  const peers = Array.from({ length: size * size }, (_, cell) => {
+    const near = new Set(units.filter((unit) => unit.includes(cell)).flat());
+    near.delete(cell);
+    return [...near].sort((a, b) => a - b);
+  });
+  return { size, boxWidth, boxHeight, rows, columns, boxes, peers };
 }
 
-export function isValidConfig(c: Config): boolean {
-  const side = (n: number) => Number.isInteger(n) && n >= 1 && n <= MAX_SIDE;
-  return (
-    side(c.width) &&
-    side(c.height) &&
-    Number.isInteger(c.mines) &&
-    c.mines >= 1 &&
-    c.mines < c.width * c.height
-  );
-}
+export const SHAPES: Readonly<Record<Size, Shape>> = {
+  4: createShape(4, 2, 2),
+  6: createShape(6, 3, 2),
+  9: createShape(9, 3, 3),
+};
 
-export function assertCell(config: Config, cell: number): void {
-  if (!Number.isInteger(cell) || cell < 0 || cell >= config.width * config.height) {
-    throw new RangeError(`Cell ${cell} is outside the board`);
-  }
-}
+export const rowOf = (shape: Shape, cell: number): number => Math.floor(cell / shape.size);
+export const columnOf = (shape: Shape, cell: number): number => cell % shape.size;
+export const boxOf = (shape: Shape, cell: number): number =>
+  Math.floor(rowOf(shape, cell) / shape.boxHeight) * (shape.size / shape.boxWidth) +
+  Math.floor(columnOf(shape, cell) / shape.boxWidth);
 
-export function neighbours(config: Config, cell: number): number[] {
-  const x = cell % config.width;
-  const y = Math.floor(cell / config.width);
-  const result: number[] = [];
-  for (let ny = Math.max(0, y - 1); ny <= Math.min(config.height - 1, y + 1); ny++) {
-    for (let nx = Math.max(0, x - 1); nx <= Math.min(config.width - 1, x + 1); nx++) {
-      if (nx !== x || ny !== y) result.push(ny * config.width + nx);
-    }
-  }
-  return result;
+/** Набор цифр в одном числе: бит 1 — единица, бит 9 — девятка. */
+export const bit = (digit: number): number => 1 << digit;
+export const allDigits = (shape: Shape): number => (1 << (shape.size + 1)) - 2;
+export function countDigits(mask: number): number {
+  let count = 0;
+  for (let rest = mask; rest; rest &= rest - 1) count++;
+  return count;
+}
+export const lowestDigit = (mask: number): number => 31 - Math.clz32(mask & -mask);
+
+/** Задание одной строкой: цифры и точки. */
+export const parseGrid = (text: string): number[] => [...text].map((c) => (c === '.' ? 0 : Number(c)));
+export const formatGrid = (grid: readonly number[]): string => grid.map((v) => v || '.').join('');
+
+export function shapeOf(grid: { readonly length: number }): Shape {
+  const size = Math.sqrt(grid.length);
+  if (size !== 4 && size !== 6 && size !== 9) throw new Error(`Нет поля на ${grid.length} клеток`);
+  return SHAPES[size];
 }

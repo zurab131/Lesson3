@@ -1,126 +1,121 @@
-import { assertCell, isValidConfig, neighbours, type Config, type Game, type Generator } from './grid';
-import { createRandom, randomBelow } from './prng';
-import { solve } from './solver';
+import { bit, shapeOf, type Shape } from './grid';
+import { candidates, findSolutions } from './solver';
 
-export * from './grid';
+export type Status = 'playing' | 'won' | 'lost';
+/** Три ошибки можно исправить, четвёртая заканчивает игру. */
+export const HEARTS = 3;
 
-/** Случайный расклад. Алгоритм не менять: на нём стоят сохранённые партии. */
-export function randomMines(config: Config, seed: string, firstCell: number): Set<number> {
-  if (!isValidConfig(config)) throw new RangeError('Invalid board configuration');
-  assertCell(config, firstCell);
-  const area = config.width * config.height;
-  const safeZone = new Set([firstCell, ...neighbours(config, firstCell)]);
-  // Не хватает места для свободной области: безопасной остаётся сама клетка.
-  const safe = area - safeZone.size >= config.mines ? safeZone : new Set([firstCell]);
+/** Какой была клетка до хода. */
+export type Before = readonly [cell: number, value: number, notes: number];
+export type Step = readonly Before[];
 
-  const candidates: number[] = [];
-  for (let cell = 0; cell < area; cell++) if (!safe.has(cell)) candidates.push(cell);
-
-  const random = createRandom(
-    [1, config.width, config.height, config.mines, firstCell, seed].join('|'),
-  );
-  const mines = new Set<number>();
-  for (let i = 0; i < config.mines; i++) {
-    const j = i + randomBelow(random, candidates.length - i);
-    const picked = candidates[j]!;
-    candidates[j] = candidates[i]!;
-    candidates[i] = picked;
-    mines.add(picked);
-  }
-  return mines;
+export interface Game {
+  readonly shape: Shape;
+  readonly givens: readonly number[];
+  readonly solution: readonly number[];
+  readonly values: readonly number[];
+  /** Заметки: набор цифр для каждой клетки. */
+  readonly notes: readonly number[];
+  readonly history: readonly Step[];
+  /** Сделанные ошибки: клетка и цифра. Одна и та же считается один раз. */
+  readonly mistakes: readonly (readonly [cell: number, digit: number])[];
 }
 
-export const MAX_ATTEMPTS = 3000;
-
-/** Перебирает расклады, пока решатель не пройдёт поле без угадывания. */
-export function noGuessMines(config: Config, seed: string, firstCell: number): Set<number> {
-  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-    const mines = randomMines(config, `${seed}#${attempt}`, firstCell);
-    if (solve(config, mines, firstCell).solved) return mines;
-  }
-  throw new Error('No solvable layout for this configuration');
-}
-
-export function generateMines(
-  generator: Generator,
-  config: Config,
-  seed: string,
-  firstCell: number,
-): Set<number> {
-  return (generator === 2 ? noGuessMines : randomMines)(config, seed, firstCell);
-}
-
-/** Партия с готовым раскладом. Стартовая область уже открыта. */
-export function presetGame(config: Config, seed: string, mines: Iterable<number>, start: number): Game {
-  const game = newGame(config, seed, 0);
-  return reveal({ ...game, mines: new Set(mines), firstCell: start }, start);
-}
-
-export function newGame(config: Config, seed: string, generator: Generator = 1): Game {
-  if (!isValidConfig(config)) throw new RangeError('Invalid board configuration');
+export function newGame(givens: readonly number[]): Game {
+  const solutions = findSolutions(givens, 2);
+  if (solutions.length !== 1) throw new Error('У поля должно быть ровно одно решение');
   return {
-    config: { ...config },
-    seed,
-    generator,
-    firstCell: null,
-    mines: null,
-    revealed: new Set(),
-    flagged: new Set(),
-    explodedCell: null,
-    status: 'ready',
+    shape: shapeOf(givens),
+    givens,
+    solution: solutions[0]!,
+    values: givens,
+    notes: givens.map(() => 0),
+    history: [],
+    mistakes: [],
   };
 }
 
-export function isFinished(game: Game): boolean {
-  return game.status === 'won' || game.status === 'lost';
+export const heartsLeft = (game: Game): number => Math.max(0, HEARTS - game.mistakes.length);
+
+export function statusOf(game: Game): Status {
+  if (game.mistakes.length > HEARTS) return 'lost';
+  return game.values.every((value, cell) => value === game.solution[cell]) ? 'won' : 'playing';
 }
 
-/** Число мин вокруг клетки. До первого хода расклада нет, поэтому 0. */
-export function adjacentMines(game: Game, cell: number): number {
-  const { mines } = game;
-  if (!mines) return 0;
-  let count = 0;
-  for (const n of neighbours(game.config, cell)) if (mines.has(n)) count++;
-  return count;
-}
+export const isGiven = (game: Game, cell: number): boolean => game.givens[cell] !== 0;
+export const isWrong = (game: Game, cell: number): boolean =>
+  game.values[cell] !== 0 && game.values[cell] !== game.solution[cell];
+export const isRight = (game: Game, cell: number): boolean => game.values[cell] === game.solution[cell];
 
-export function minesLeft(game: Game): number {
-  return game.config.mines - game.flagged.size;
-}
+/** Сколько раз цифру ещё предстоит поставить. Ошибочные не в счёт. */
+export const digitsLeft = (game: Game, digit: number): number =>
+  game.shape.size - game.values.filter((value, cell) => value === digit && isRight(game, cell)).length;
 
-/** Недопустимый ход возвращает тот же самый объект. */
-export function reveal(game: Game, cell: number): Game {
-  assertCell(game.config, cell);
-  if (isFinished(game) || game.revealed.has(cell) || game.flagged.has(cell)) return game;
-
-  const firstCell = game.firstCell ?? cell;
-  const mines = game.mines ?? generateMines(game.generator, game.config, game.seed, firstCell);
-  const started: Game = { ...game, firstCell, mines, status: 'playing' };
-
-  const revealed = new Set(game.revealed);
-  revealed.add(cell);
-  if (mines.has(cell)) return { ...started, revealed, explodedCell: cell, status: 'lost' };
-
-  const queue = [cell];
-  while (queue.length > 0) {
-    const current = queue.pop()!;
-    if (adjacentMines(started, current) !== 0) continue;
-    for (const n of neighbours(game.config, current)) {
-      if (!revealed.has(n) && !game.flagged.has(n)) {
-        revealed.add(n);
-        queue.push(n);
-      }
-    }
+/** Меняет клетки и запоминает, какими они были. */
+function change(game: Game, cells: readonly Before[]): Game {
+  const real = cells.filter(([cell, value, notes]) => game.values[cell] !== value || game.notes[cell] !== notes);
+  if (real.length === 0) return game;
+  const values = [...game.values];
+  const notes = [...game.notes];
+  const step = real.map(([cell]): Before => [cell, values[cell]!, notes[cell]!]);
+  for (const [cell, value, mask] of real) {
+    values[cell] = value;
+    notes[cell] = mask;
   }
-
-  const safeCells = game.config.width * game.config.height - game.config.mines;
-  return { ...started, revealed, status: revealed.size === safeCells ? 'won' : 'playing' };
+  return { ...game, values, notes, history: [...game.history, step] };
 }
 
-export function toggleFlag(game: Game, cell: number): Game {
-  assertCell(game.config, cell);
-  if (isFinished(game) || game.revealed.has(cell)) return game;
-  const flagged = new Set(game.flagged);
-  if (!flagged.delete(cell)) flagged.add(cell);
-  return { ...game, flagged };
+/**
+ * Ставит цифру. Данные и верно поставленные цифры не меняются: случайное касание их не испортит.
+ * Верная цифра убирает такие же заметки у соседей, ошибочная ничего вокруг не трогает.
+ */
+export function place(game: Game, cell: number, digit: number): Game {
+  if (statusOf(game) !== 'playing' || isRight(game, cell) || game.values[cell] === digit) return game;
+  const right = game.solution[cell] === digit;
+  const cleared = right
+    ? game.shape.peers[cell]!.map((peer): Before => [peer, game.values[peer]!, game.notes[peer]! & ~bit(digit)])
+    : [];
+  const next = change(game, [[cell, digit, 0], ...cleared]);
+  if (right || game.mistakes.some(([c, d]) => c === cell && d === digit)) return next;
+  return { ...next, mistakes: [...game.mistakes, [cell, digit]] };
+}
+
+/** Ставит или убирает заметку в пустой клетке. */
+export function toggleNote(game: Game, cell: number, digit: number): Game {
+  if (statusOf(game) !== 'playing' || game.values[cell]) return game;
+  return change(game, [[cell, 0, game.notes[cell]! ^ bit(digit)]]);
+}
+
+/** Стирает цифру игрока, а в пустой клетке — заметки. */
+export function erase(game: Game, cell: number): Game {
+  if (statusOf(game) !== 'playing' || isGiven(game, cell)) return game;
+  return change(game, [[cell, 0, 0]]);
+}
+
+/** Записывает во все пустые клетки цифры, которых ещё нет рядом. */
+export function fillNotes(game: Game): Game {
+  if (statusOf(game) !== 'playing') return game;
+  // Ошибочные цифры в расчёт не идут, иначе заметки обманут.
+  const trusted = game.values.map((value, cell) => (isWrong(game, cell) ? 0 : value));
+  const possible = candidates(game.shape, trusted);
+  return change(game, game.values.map((value, cell): Before => [cell, value, value ? game.notes[cell]! : possible[cell]!]));
+}
+
+/** Возвращает поле на ход назад. Потраченное сердечко не возвращается. */
+export function undo(game: Game): Game {
+  const step = game.history[game.history.length - 1];
+  if (!step || statusOf(game) !== 'playing') return game;
+  const values = [...game.values];
+  const notes = [...game.notes];
+  for (const [cell, value, mask] of step) {
+    values[cell] = value;
+    notes[cell] = mask;
+  }
+  return { ...game, values, notes, history: game.history.slice(0, -1) };
+}
+
+/** Ряды, столбцы и блоки, которые закончил ход в этой клетке. */
+export function completedUnits(game: Game, cell: number): readonly (readonly number[])[] {
+  const { rows, columns, boxes } = game.shape;
+  return [...rows, ...columns, ...boxes].filter((unit) => unit.includes(cell) && unit.every((c) => isRight(game, c)));
 }

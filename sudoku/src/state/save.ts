@@ -1,42 +1,34 @@
-import {
-  generateMines,
-  isValidConfig,
-  type Config,
-  type Game,
-  type Generator,
-  type Status,
-} from '../engine/game';
-import { closedGame, DIFFICULTIES, FREE_PLAY, LEVEL_COUNT, minesFrom, type Mode } from '../levels';
-import { isDay } from './days';
+import { HEARTS, type Before, type Game } from '../engine/game';
+import { allDigits, formatGrid, parseGrid } from '../engine/grid';
+import { LEVEL_COUNT, levelGame } from '../levels';
 
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 1;
 
 export interface SavedGame {
   game: Game;
-  mode: Mode;
+  level: number;
   /** Своя метка каждой партии. */
   id: string;
   hints: number;
-  undos: number;
+  /** Игрок попросил заполнить заметки. */
+  filled: boolean;
   elapsedMs: number;
 }
 
-export function serializeGame({ game, mode, id, hints, undos, elapsedMs }: SavedGame): string {
+/** Решения в сохранении нет: его находит решатель. */
+export function serializeGame({ game, level, id, hints, filled, elapsedMs }: SavedGame): string {
   return JSON.stringify({
     v: SAVE_VERSION,
-    mode,
+    mode: { kind: 'level', index: level },
     id,
+    size: game.shape.size,
+    givens: formatGrid(game.givens),
+    values: formatGrid(game.values),
+    notes: game.notes,
+    history: game.history,
+    mistakes: game.mistakes,
     hints,
-    undos,
-    config: game.config,
-    seed: game.seed,
-    generator: game.generator,
-    firstCell: game.firstCell,
-    mines: game.mines && [...game.mines],
-    revealed: [...game.revealed],
-    flagged: [...game.flagged],
-    explodedCell: game.explodedCell,
-    status: game.status,
+    filled,
     elapsedMs,
   });
 }
@@ -50,102 +42,66 @@ export function parseGame(text: string): SavedGame | null {
   }
 }
 
-/** Приводит сохранения версий 0.1 и 0.2 к нынешнему виду. */
-function upgrade(s: Record<string, unknown>): Record<string, unknown> {
-  if (s.v === 1) {
-    return upgrade({ ...s, v: 2, mode: { kind: 'classic' }, hints: 0, generator: s.generatorVersion });
-  }
-  return s.v === 2 ? { ...s, v: SAVE_VERSION, id: s.seed, undos: 0 } : s;
-}
-
-function parseMode(raw: unknown): Mode | null {
-  const m = raw as { kind?: unknown; index?: unknown; difficulty?: unknown; day?: unknown } | null;
-  if (m?.kind === 'classic') return { kind: 'classic' };
-  if (m?.kind === 'free') {
-    const difficulty = DIFFICULTIES.find((d) => d === m.difficulty);
-    return difficulty ? { kind: 'free', difficulty } : null;
-  }
-  if (m?.kind === 'daily') return isDay(m.day) ? { kind: 'daily', day: m.day } : null;
-  if (m?.kind === 'level' && Number.isInteger(m.index)) {
-    const index = m.index as number;
-    return index >= 0 && index < LEVEL_COUNT ? { kind: 'level', index } : null;
-  }
-  return null;
-}
-
-const GENERATORS: Record<Mode['kind'], Generator> = { level: 0, daily: 0, classic: 1, free: 2 };
-
-const sameConfig = (a: Config, b: Config) =>
-  a.width === b.width && a.height === b.height && a.mines === b.mines;
-
-/** Расклад должен быть ровно тем, который создала бы сама игра. */
-function expectedMines(mode: Mode, config: Config, seed: string, first: number): ReadonlySet<number> {
-  if (mode.kind === 'free' || mode.kind === 'classic') {
-    return generateMines(GENERATORS[mode.kind], config, seed, first);
-  }
-  return minesFrom(mode, first);
-}
+const isCount = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
 
 function validate(raw: unknown): SavedGame | null {
   if (typeof raw !== 'object' || raw === null) return null;
-  const s = upgrade(raw as Record<string, unknown>);
-  if (s.v !== SAVE_VERSION || typeof s.seed !== 'string' || typeof s.id !== 'string') return null;
+  const s = raw as Record<string, unknown>;
+  const mode = s.mode as { kind?: unknown; index?: unknown } | null;
+  if (s.v !== SAVE_VERSION || typeof s.id !== 'string' || mode?.kind !== 'level') return null;
+  const level = mode.index;
+  if (!isCount(level) || level >= LEVEL_COUNT) return null;
 
-  const c = s.config as Config | null;
-  if (typeof c !== 'object' || c === null || !isValidConfig(c)) return null;
-  const config: Config = { width: c.width, height: c.height, mines: c.mines };
-  const mode = parseMode(s.mode);
-  if (!mode || s.generator !== GENERATORS[mode.kind]) return null;
-  if (mode.kind === 'free' && !sameConfig(config, FREE_PLAY[mode.difficulty])) return null;
-  if ((mode.kind === 'level' || mode.kind === 'daily') && !sameConfig(config, closedGame(mode).config)) return null;
-  const area = config.width * config.height;
+  const fresh = levelGame(level);
+  const { shape, givens, solution } = fresh;
+  const area = givens.length;
+  if (s.size !== shape.size || s.givens !== formatGrid(givens)) return null;
+  if (typeof s.values !== 'string' || s.values.length !== area) return null;
+  const isCell = (v: unknown): v is number => isCount(v) && v < area;
+  const isDigit = (v: unknown): v is number => isCount(v) && v >= 1 && v <= shape.size;
+  const isNotes = (v: unknown): v is number => isCount(v) && (v & ~allDigits(shape)) === 0;
+  const isList = (v: unknown): v is unknown[] => Array.isArray(v);
+  /** Клетка с цифрой заметок не держит, данные цифры неизменны. */
+  const fits = (cell: number, value: unknown, notes: unknown): boolean =>
+    (value === 0 || isDigit(value)) &&
+    isNotes(notes) &&
+    (value === 0 || notes === 0) &&
+    (givens[cell] === 0 || value === givens[cell]);
 
-  const isCell = (v: unknown): v is number =>
-    Number.isInteger(v) && (v as number) >= 0 && (v as number) < area;
-  const cells = (v: unknown): Set<number> | null => {
-    if (!Array.isArray(v) || !v.every(isCell)) return null;
-    const set = new Set<number>(v);
-    return set.size === v.length ? set : null;
-  };
+  const values = parseGrid(s.values);
+  if (!isList(s.notes) || s.notes.length !== area) return null;
+  const notes = s.notes as number[];
+  if (!values.every((value, cell) => fits(cell, value, notes[cell]))) return null;
 
-  const { elapsedMs } = s;
-  const hints = s.hints as number;
-  const undos = s.undos as number;
-  const status = s.status as Status;
-  const firstCell = s.firstCell as number | null;
-  const explodedCell = s.explodedCell as number | null;
-  const revealed = cells(s.revealed);
-  const flagged = cells(s.flagged);
-  if (!revealed || !flagged || !Number.isSafeInteger(hints) || hints < 0) return null;
-  if (!Number.isSafeInteger(undos) || undos < 0) return null;
+  if (!isList(s.history) || !isList(s.mistakes)) return null;
+  const isStep = (step: unknown): boolean =>
+    isList(step) &&
+    step.length > 0 &&
+    step.every((b) => isList(b) && b.length === 3 && isCell(b[0]) && givens[b[0]] === 0 && fits(b[0], b[1], b[2]));
+  if (!s.history.every(isStep)) return null;
+  const seen = new Set<string>();
+  const isMistake = (m: unknown): boolean =>
+    isList(m) &&
+    m.length === 2 &&
+    isCell(m[0]) &&
+    isDigit(m[1]) &&
+    givens[m[0]] === 0 &&
+    solution[m[0]] !== m[1] &&
+    !seen.has(m.join()) &&
+    Boolean(seen.add(m.join()));
+  if (!s.mistakes.every(isMistake) || s.mistakes.length > HEARTS + 1) return null;
+  // Каждая ошибка на поле должна быть и в списке ошибок.
+  if (!values.every((value, cell) => value === 0 || value === solution[cell] || seen.has(`${cell},${value}`))) return null;
+
+  const { hints, filled, elapsedMs } = s;
+  if (!isCount(hints) || typeof filled !== 'boolean') return null;
   if (typeof elapsedMs !== 'number' || !Number.isFinite(elapsedMs) || elapsedMs < 0) return null;
-  for (const cell of flagged) if (revealed.has(cell)) return null;
-
-  const base = { config, seed: s.seed, generator: GENERATORS[mode.kind], flagged };
-  const extra = { mode, id: s.id, hints, undos, elapsedMs };
-
-  if (status === 'ready') {
-    if (firstCell !== null || s.mines !== null || explodedCell !== null || revealed.size > 0) {
-      return null;
-    }
-    return { game: { ...base, firstCell, mines: null, revealed, explodedCell, status }, ...extra };
-  }
-
-  const mines = cells(s.mines);
-  if (!mines || mines.size !== config.mines || !isCell(firstCell) || !revealed.has(firstCell)) {
-    return null;
-  }
-  const expected = expectedMines(mode, config, s.seed, firstCell);
-  if (![...expected].every((cell) => mines.has(cell))) return null;
-  const openMines = [...revealed].filter((cell) => mines.has(cell));
-  const allSafeOpen = revealed.size - openMines.length === area - config.mines;
-  const consistent =
-    status === 'lost'
-      ? openMines.length === 1 && openMines[0] === explodedCell && !allSafeOpen
-      : (status === 'playing' || status === 'won') &&
-        openMines.length === 0 &&
-        explodedCell === null &&
-        allSafeOpen === (status === 'won');
-  if (!consistent) return null;
-  return { game: { ...base, firstCell, mines, revealed, explodedCell, status }, ...extra };
+  const game: Game = {
+    ...fresh,
+    values,
+    notes,
+    history: s.history as (readonly Before[])[],
+    mistakes: s.mistakes as [number, number][],
+  };
+  return { game, level, id: s.id, hints, filled, elapsedMs };
 }

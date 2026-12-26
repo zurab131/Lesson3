@@ -1,169 +1,147 @@
-import { neighbours, type Config, type Game } from './grid';
+import { allDigits, bit, boxOf, countDigits, lowestDigit, shapeOf, type Shape } from './grid';
 
 /**
- * single — одна цифра всё говорит о своих соседях;
- * pair   — сравнение двух соседних цифр;
- * total  — общее число оставшихся мин.
+ * Приёмы от простого к трудному:
+ * single — в клетке возможна одна цифра; box — в блоке для цифры одно место; line — то же в ряду или столбце.
  */
-export type Rule = 'single' | 'pair' | 'total';
+export const RULES = ['single', 'box', 'line'] as const;
+export type Rule = (typeof RULES)[number];
 
 export interface Deduction {
   rule: Rule;
-  /** Цифры, на которые нужно смотреть. У total пусто. */
-  sources: number[];
-  /** Клетки, о которых сделан вывод. */
-  cells: number[];
-  mine: boolean;
-}
-
-const UNKNOWN = 0;
-const SAFE = 1;
-const MINE = 2;
-
-/** То, что видит игрок: открытые цифры. Расположение мин сюда не попадает. */
-export interface Visible {
-  config: Config;
-  open: ReadonlySet<number>;
-  numberAt(cell: number): number;
-}
-
-interface Constraint {
   cell: number;
-  unknown: number[];
-  mines: number;
+  digit: number;
+  /** Блок, ряд или столбец, о котором речь. Для single — сама клетка. */
+  unit: readonly number[];
+  /** Цифры на поле, из которых следует вывод. */
+  reasons: readonly number[];
 }
 
-/** Копит выводы. Использует только открытые цифры и общее число мин. */
-class Knowledge {
-  readonly known: Uint8Array;
-  private minesFound = 0;
-  private readonly around: number[][];
-  /** Цифры, вокруг которых всё уже известно: проверять их больше незачем. */
-  private readonly settled: Uint8Array;
-
-  constructor(private readonly view: Visible) {
-    const area = view.config.width * view.config.height;
-    this.known = new Uint8Array(area);
-    this.settled = new Uint8Array(area);
-    this.around = Array.from({ length: area }, (_, cell) => neighbours(view.config, cell));
-    for (const cell of view.open) this.known[cell] = SAFE;
-  }
-
-  markOpen(cell: number): void {
-    this.known[cell] = SAFE;
-  }
-
-  learn({ cells, mine }: Deduction): void {
-    for (const cell of cells) this.known[cell] = mine ? MINE : SAFE;
-    if (mine) this.minesFound += cells.length;
-  }
-
-  next(): Deduction | null {
-    const constraints: Constraint[] = [];
-    for (const cell of this.view.open) {
-      if (this.settled[cell]) continue;
-      const unknown: number[] = [];
-      let mines = this.view.numberAt(cell);
-      for (const n of this.around[cell]!) {
-        if (this.known[n] === UNKNOWN) unknown.push(n);
-        else if (this.known[n] === MINE) mines--;
-      }
-      if (unknown.length === 0) {
-        this.settled[cell] = 1;
-        continue;
-      }
-      if (mines === 0 || mines === unknown.length) {
-        return { rule: 'single', sources: [cell], cells: unknown, mine: mines > 0 };
-      }
-      constraints.push({ cell, unknown, mines });
-    }
-    return this.comparePairs(constraints) ?? this.countTotal();
-  }
-
-  /**
-   * Если у B мин больше, чем у A, ровно на число клеток, которых нет у A,
-   * то все эти клетки — мины, а клетки, которые есть только у A, безопасны.
-   */
-  private comparePairs(constraints: Constraint[]): Deduction | null {
-    const { width } = this.view.config;
-    for (const a of constraints) {
-      for (const b of constraints) {
-        if (a === b) continue;
-        const dx = Math.abs((a.cell % width) - (b.cell % width));
-        const dy = Math.abs(Math.floor(a.cell / width) - Math.floor(b.cell / width));
-        if (dx > 2 || dy > 2) continue;
-        const onlyB = b.unknown.filter((cell) => !a.unknown.includes(cell));
-        if (b.mines - a.mines !== onlyB.length || onlyB.length === b.unknown.length) continue;
-        const sources = [a.cell, b.cell];
-        const onlyA = a.unknown.filter((cell) => !b.unknown.includes(cell));
-        if (onlyA.length > 0) return { rule: 'pair', sources, cells: onlyA, mine: false };
-        if (onlyB.length > 0) return { rule: 'pair', sources, cells: onlyB, mine: true };
-      }
-    }
-    return null;
-  }
-
-  private countTotal(): Deduction | null {
-    const cells: number[] = [];
-    this.known.forEach((state, cell) => state === UNKNOWN && cells.push(cell));
-    const left = this.view.config.mines - this.minesFound;
-    if (cells.length === 0 || (left !== 0 && left !== cells.length)) return null;
-    return { rule: 'total', sources: [], cells, mine: left > 0 };
-  }
+/** Что может стоять в каждой пустой клетке по правилам. В занятой — ноль. */
+export function candidates(shape: Shape, values: readonly number[]): number[] {
+  return values.map((value, cell) => {
+    if (value) return 0;
+    let mask = allDigits(shape);
+    for (const peer of shape.peers[cell]!) if (values[peer]) mask &= ~bit(values[peer]!);
+    return mask;
+  });
 }
 
-export interface Solution {
+/** Самый простой доступный ход или null. Видит только то же, что и игрок. */
+export function findStep(values: readonly number[], allowed: readonly Rule[] = RULES): Deduction | null {
+  const shape = shapeOf(values);
+  const possible = candidates(shape, values);
+  for (const rule of allowed) {
+    const found = rule === 'single' ? findSingle(shape, values, possible) : findPlace(shape, values, possible, rule);
+    if (found) return found;
+  }
+  return null;
+}
+
+function findSingle(shape: Shape, values: readonly number[], possible: readonly number[]): Deduction | null {
+  // Из нескольких таких клеток берём ту, где соседей видно больше в одном месте: её легче проверить.
+  let best: Deduction | null = null;
+  let ease = -1;
+  possible.forEach((mask, cell) => {
+    if (countDigits(mask) !== 1) return;
+    const filled = shape.peers[cell]!.filter((peer) => values[peer]);
+    if (filled.length <= ease) return;
+    ease = filled.length;
+    const seen = new Set<number>();
+    const reasons = filled.filter((peer) => !seen.has(values[peer]!) && seen.add(values[peer]!));
+    best = { rule: 'single', cell, digit: lowestDigit(mask), unit: [cell], reasons };
+  });
+  return best;
+}
+
+function findPlace(shape: Shape, values: readonly number[], possible: readonly number[], rule: 'box' | 'line'): Deduction | null {
+  const units = rule === 'box' ? shape.boxes : [...shape.rows, ...shape.columns];
+  for (const unit of units) {
+    for (let digit = 1; digit <= shape.size; digit++) {
+      const places = unit.filter((cell) => possible[cell]! & bit(digit));
+      if (places.length !== 1) continue;
+      const cell = places[0]!;
+      const blocked = unit.filter((other) => other !== cell && !values[other]);
+      const reasons = new Set<number>();
+      for (const other of blocked) {
+        const reason = shape.peers[other]!.find((peer) => values[peer] === digit);
+        if (reason !== undefined) reasons.add(reason);
+      }
+      return { rule, cell, digit, unit, reasons: [...reasons] };
+    }
+  }
+  return null;
+}
+
+export interface Solved {
   solved: boolean;
-  /** Сколько раз понадобился каждый приём, когда более простые закончились. */
+  values: number[];
+  /** Сколько раз понадобился каждый приём. */
   steps: Record<Rule, number>;
-  /** Сколько клеток открылось первым ходом. */
-  opening: number;
 }
 
-/** Проходит поле от первой клетки до конца только логикой. */
-export function solve(config: Config, mines: ReadonlySet<number>, firstCell: number): Solution {
-  const numbers = Array.from({ length: config.width * config.height }, (_, cell) =>
-    neighbours(config, cell).reduce((sum, n) => sum + (mines.has(n) ? 1 : 0), 0),
-  );
-  const open = new Set<number>();
-  const view: Visible = { config, open, numberAt: (cell) => numbers[cell]! };
-  const knowledge = new Knowledge(view);
-  const flood = (start: number) => {
-    const queue = [start];
-    while (queue.length > 0) {
-      const cell = queue.pop()!;
-      if (open.has(cell)) continue;
-      open.add(cell);
-      knowledge.markOpen(cell);
-      if (numbers[cell] === 0) queue.push(...neighbours(config, cell));
-    }
-  };
-  flood(firstCell);
-  const opening = open.size;
-  const steps = { single: 0, pair: 0, total: 0 };
-  const target = config.width * config.height - config.mines;
-  while (open.size < target) {
-    const deduction = knowledge.next();
-    if (!deduction) return { solved: false, steps, opening };
-    steps[deduction.rule]++;
-    knowledge.learn(deduction);
-    if (!deduction.mine) deduction.cells.forEach(flood);
+/** Решает поле рассуждением, каждый раз выбирая самый простой приём. */
+export function solve(givens: readonly number[], allowed: readonly Rule[] = RULES): Solved {
+  const values = [...givens];
+  const steps: Record<Rule, number> = { single: 0, box: 0, line: 0 };
+  for (;;) {
+    const step = findStep(values, allowed);
+    if (!step) break;
+    values[step.cell] = step.digit;
+    steps[step.rule]++;
   }
-  return { solved: true, steps, opening };
+  return { solved: values.every(Boolean), values, steps };
 }
 
 /**
- * Следующий вывод, который игрок ещё не использовал. Флаги игрока не принимаются на веру:
- * всё выводится из открытых цифр. null — логики не хватает.
+ * Полный перебор, от приёмов не зависит. Возвращает не больше limit решений:
+ * двух достаточно, чтобы узнать, единственное ли решение.
  */
-export function findHint(game: Game, numberAt: (cell: number) => number): Deduction | null {
-  const knowledge = new Knowledge({ config: game.config, open: game.revealed, numberAt });
-  for (;;) {
-    const deduction = knowledge.next();
-    if (!deduction) return null;
-    knowledge.learn(deduction);
-    if (!deduction.mine) return deduction;
-    const cells = deduction.cells.filter((cell) => !game.flagged.has(cell));
-    if (cells.length > 0) return { ...deduction, cells };
+export function findSolutions(givens: readonly number[], limit = 2): number[][] {
+  const shape = shapeOf(givens);
+  const full = allDigits(shape);
+  const { size } = shape;
+  const rows = new Array<number>(size).fill(full);
+  const columns = new Array<number>(size).fill(full);
+  const boxes = new Array<number>(size).fill(full);
+  const values = [...givens];
+  const boxIndex = values.map((_, cell) => boxOf(shape, cell));
+  const take = (cell: number, mask: number) => {
+    rows[Math.floor(cell / size)]! ^= mask;
+    columns[cell % size]! ^= mask;
+    boxes[boxIndex[cell]!]! ^= mask;
+  };
+  const free = (cell: number) => rows[Math.floor(cell / size)]! & columns[cell % size]! & boxes[boxIndex[cell]!]!;
+  for (let cell = 0; cell < values.length; cell++) {
+    const value = values[cell]!;
+    if (!value) continue;
+    if (!(free(cell) & bit(value))) return [];
+    take(cell, bit(value));
   }
+  const found: number[][] = [];
+  const search = (): void => {
+    let target = -1;
+    let options = 0;
+    let fewest = 99;
+    for (let cell = 0; cell < values.length && fewest > 1; cell++) {
+      if (values[cell]) continue;
+      const mask = free(cell);
+      const count = countDigits(mask);
+      if (count < fewest) [target, options, fewest] = [cell, mask, count];
+    }
+    if (target < 0) {
+      found.push([...values]);
+      return;
+    }
+    for (let rest = options; rest && found.length < limit; rest &= rest - 1) {
+      const mask = rest & -rest;
+      values[target] = lowestDigit(mask);
+      take(target, mask);
+      search();
+      take(target, mask);
+      values[target] = 0;
+    }
+  };
+  search();
+  return found;
 }

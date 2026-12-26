@@ -1,179 +1,145 @@
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import {
-  adjacentMines,
-  MAX_ATTEMPTS,
-  newGame,
-  presetGame,
-  randomMines,
-  reveal,
-  toggleFlag,
-  type Game,
-} from '../../src/engine/game';
-import { findHint, solve } from '../../src/engine/solver';
-import { CHAPTER_STARTS, closedGame, DIFFICULTIES, FREE_PLAY, LEVEL_COUNT, levelGame, minesFrom } from '../../src/levels';
+import { parseGrid, SHAPES } from '../../src/engine/grid';
+import { candidates, findSolutions, findStep, RULES, solve } from '../../src/engine/solver';
+import { canonical } from '../../src/engine/twins';
+import { CHAPTERS, chapterOf, LEVEL_COUNT, levelGame } from '../../src/levels';
+import { LEVEL_DATA } from '../../src/levels/data';
 
-const hint = (game: Game) => findHint(game, (cell) => adjacentMines(game, cell));
-
-/** Подсказка обязана быть верной и новой для игрока. */
-function checkHint(game: Game) {
-  const found = hint(game);
-  if (!found) return null;
-  expect(found.cells.length).toBeGreaterThan(0);
-  for (const cell of found.cells) {
-    expect(game.mines!.has(cell)).toBe(found.mine);
-    expect(game.revealed.has(cell)).toBe(false);
-    if (found.mine) expect(game.flagged.has(cell)).toBe(false);
-  }
-  for (const cell of found.sources) expect(game.revealed.has(cell)).toBe(true);
-  expect(found.sources).toHaveLength({ single: 1, pair: 2, total: 0 }[found.rule]);
+/** Самый простой перебор, написанный отдельно от игры: клетка за клеткой, без хитростей. */
+function plainSolutions(givens: number[], width: number, height: number, limit: number): string[] {
+  const n = width * height;
+  const grid = [...givens];
+  const found: string[] = [];
+  const fits = (cell: number, digit: number) => {
+    const [x, y] = [cell % n, Math.floor(cell / n)];
+    for (let other = 0; other < n * n; other++) {
+      if (grid[other] !== digit || other === cell) continue;
+      const [ox, oy] = [other % n, Math.floor(other / n)];
+      if (ox === x || oy === y) return false;
+      if (Math.floor(ox / width) === Math.floor(x / width) && Math.floor(oy / height) === Math.floor(y / height)) return false;
+    }
+    return true;
+  };
+  const walk = (cell: number): void => {
+    if (found.length >= limit) return;
+    if (cell === n * n) {
+      found.push(grid.join(''));
+      return;
+    }
+    if (grid[cell]) return walk(cell + 1);
+    for (let digit = 1; digit <= n; digit++) {
+      if (!fits(cell, digit)) continue;
+      grid[cell] = digit;
+      walk(cell + 1);
+      grid[cell] = 0;
+    }
+  };
+  walk(0);
   return found;
 }
 
-function playByHints(start: Game): Game {
-  let game = start;
-  while (game.status === 'playing') {
-    const found = checkHint(game);
-    expect(found).not.toBeNull();
-    for (const cell of found!.cells) {
-      if (found!.mine) game = toggleFlag(game, cell);
-      else game = reveal(game.flagged.has(cell) ? toggleFlag(game, cell) : game, cell);
-    }
-  }
-  return game;
-}
+const EXPECTED_CLUES = [[6, 8], [14, 18], [36, 42]] as const;
+const SIZES = [4, 6, 9] as const;
 
-describe('решатель', () => {
-  it('никогда не ошибается на 4 000 случайных полях, даже нерешаемых', () => {
-    for (let i = 0; i < 4000; i++) {
-      const config = { width: 5 + (i % 5), height: 5 + (i % 7), mines: 4 + (i % 9) };
-      const first = (i * 13) % (config.width * config.height);
-      let game = presetGame(config, 's', randomMines(config, `x${i}`, first), first);
-      // Случайные лишние ходы и неверные флаги: игрок не обязан идти по плану.
-      for (let k = 0; k < 3; k++) {
-        const cell = (i * 31 + k * 17) % (config.width * config.height);
-        if (k === 0) game = toggleFlag(game, cell);
-        else if (!game.mines!.has(cell)) game = reveal(game, cell);
-      }
-      if (game.status === 'playing') checkHint(game);
+describe('поле', () => {
+  it.each(SIZES)('на поле %i каждая клетка входит в один ряд, столбец и блок', (size) => {
+    const shape = SHAPES[size];
+    for (const units of [shape.rows, shape.columns, shape.boxes]) {
+      expect(units.flat().sort((a, b) => a - b)).toEqual(Array.from({ length: size * size }, (_, i) => i));
     }
+    const outside = size - shape.boxWidth + size - shape.boxHeight;
+    for (const peers of shape.peers) expect(peers).toHaveLength(size - 1 + outside);
   });
 
-  it('видит только открытое: одинаковый вид даёт одинаковый вывод', () => {
-    // 1 1 . — мина может быть в любой из двух клеток, честный ответ «не знаю».
-    const config = { width: 2, height: 2, mines: 1 };
-    const views = [1, 2, 3].map((mine) => hint(presetGame(config, 's', [mine], 0)));
-    expect(views).toEqual([null, null, null]);
-    expect(solve(config, new Set([3]), 0).solved).toBe(false);
-  });
-
-  it('объясняет сравнение пары', () => {
-    // Верхний ряд закрыт, под ним 1 1 1 у края: третья клетка безопасна.
-    const config = { width: 5, height: 3, mines: 2 };
-    const game = presetGame(config, 's', [1, 4], 10);
-    const found = checkHint(game);
-    expect(found).not.toBeNull();
+  it('блок 6×6 шириной 3 и высотой 2', () => {
+    expect(SHAPES[6].boxes[1]).toEqual([3, 4, 5, 9, 10, 11]);
   });
 });
 
-describe('свободная игра', () => {
-  for (const difficulty of DIFFICULTIES) {
-    it(`${difficulty}: 400 полей решаются по подсказкам от любой первой клетки`, () => {
-      const config = FREE_PLAY[difficulty];
-      const area = config.width * config.height;
-      for (let i = 0; i < 400; i++) {
-        const game = reveal(newGame(config, `free${i}`, 2), i % area);
-        expect(playByHints(game).status).toBe('won');
-      }
-    });
-  }
-
-  it('поле находится задолго до предела попыток', () => {
-    let worst = 0;
-    for (const difficulty of DIFFICULTIES) {
-      const config = FREE_PLAY[difficulty];
-      const area = config.width * config.height;
-      for (let first = 0; first < area; first++) {
-        let solvable = 0;
-        for (let i = 0; i < 40; i++) {
-          if (solve(config, randomMines(config, `p${i}`, first), first).solved) solvable++;
-        }
-        worst = Math.max(worst, 1 - solvable / 40);
-      }
-    }
-    // Даже для самой неудобной клетки вероятность не найти поле пренебрежимо мала.
-    expect(worst ** MAX_ATTEMPTS).toBeLessThan(1e-30);
+describe('перебор', () => {
+  it('видит пустое, неоднозначное и невозможное поле', () => {
+    expect(findSolutions(parseGrid('................'), 1000)).toHaveLength(288);
+    expect(findSolutions(parseGrid('11..............'))).toHaveLength(0);
+    expect(findSolutions(parseGrid('12..34..........'), 2)).toHaveLength(2);
   });
 });
 
-describe('путешествие', () => {
-  it('100 уровней решаются только логикой, и подсказки доводят до победы', () => {
-    expect(LEVEL_COUNT).toBe(100);
-    for (let i = 0; i < LEVEL_COUNT; i++) {
-      const game = levelGame(i);
-      expect(game.status).toBe('playing');
-      expect(solve(game.config, game.mines!, game.firstCell!).solved).toBe(true);
-      expect(playByHints(game).status).toBe('won');
+describe('уровни', () => {
+  it('тридцать, главы начинаются там, где сказано в Библии', () => {
+    expect(LEVEL_COUNT).toBe(30);
+    expect(CHAPTERS.map((c) => c.start + 1)).toEqual([1, 6, 16]);
+  });
+
+  it.each(LEVEL_DATA.map((text, i) => [i + 1, text] as const))('уровень %i: решение одно, хватает приёмов главы', (n, text) => {
+    const givens = parseGrid(text);
+    const { shape, solution } = levelGame(n - 1);
+    const chapter = chapterOf(n - 1);
+    expect(shape.size).toBe(SIZES[chapter]);
+    const [least, most] = EXPECTED_CLUES[chapter]!;
+    const clues = givens.filter(Boolean).length;
+    expect(clues).toBeGreaterThanOrEqual(least);
+    expect(clues).toBeLessThanOrEqual(most);
+    // Решатель и независимый перебор согласны, второго решения нет.
+    const solved = solve(givens, CHAPTERS[chapter]!.rules);
+    expect(solved.solved).toBe(true);
+    expect(solved.values).toEqual(solution);
+    expect(plainSolutions(givens, shape.boxWidth, shape.boxHeight, 2)).toEqual([solution.join('')]);
+    // Главный приём главы действительно нужен.
+    if (chapter > 0) expect(solved.steps.box).toBeGreaterThan(0);
+  });
+
+  it('одинаковых нет, включая повёрнутые и переобозначенные', () => {
+    expect(new Set(LEVEL_DATA.map((text) => canonical(parseGrid(text)))).size).toBe(LEVEL_COUNT);
+    // Подпись узнаёт двойника: цифры переименованы, ряды переставлены, поле отражено.
+    const grid = parseGrid(LEVEL_DATA[29]);
+    const renamed = grid.map((v) => (v ? (v % 9) + 1 : 0));
+    const order = [2, 0, 1, 6, 8, 7, 3, 5, 4];
+    const moved = order.flatMap((y) => order.map((x) => renamed[x * 9 + y]!));
+    expect(moved).not.toEqual(grid);
+    expect(canonical(moved)).toBe(canonical(grid));
+  });
+});
+
+describe('рассуждение', () => {
+  it('из любого верного положения есть ход, и он совпадает с решением', () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 0, max: LEVEL_COUNT - 1 }), fc.array(fc.boolean(), { minLength: 81, maxLength: 81 }), (level, filled) => {
+        const { givens, solution } = levelGame(level);
+        const values = givens.map((v, cell) => v || (filled[cell] ? solution[cell]! : 0));
+        const step = findStep(values, CHAPTERS[chapterOf(level)]!.rules);
+        if (!step) return values.every(Boolean);
+        expect(values[step.cell]).toBe(0);
+        expect(step.digit).toBe(solution[step.cell]);
+        return true;
+      }),
+      { numRuns: 400 },
+    );
+  });
+
+  it('причины вывода стоят на поле и действительно его доказывают', () => {
+    for (let level = 0; level < LEVEL_COUNT; level++) {
+      const { givens, shape } = levelGame(level);
+      const values = [...givens];
+      for (let step = findStep(values); step; step = findStep(values)) {
+        // Оставляем только цифры-причины и сам блок или ряд: вывод должен устоять.
+        const keep = new Set([...step.reasons, ...step.unit]);
+        const bare = values.map((v, cell) => (keep.has(cell) ? v : 0));
+        const possible = candidates(shape, bare);
+        if (step.rule === 'single') expect(possible[step.cell]).toBe(1 << step.digit);
+        else expect(step.unit.filter((c) => possible[c]! & (1 << step!.digit))).toEqual([step.cell]);
+        values[step.cell] = step.digit;
+      }
     }
   });
 
-  it('сложность растёт внутри каждой главы и от главы к главе, расклады не повторяются', () => {
-    const levels = Array.from({ length: LEVEL_COUNT }, (_, i) => levelGame(i));
-    const pairs = levels.map((g) => solve(g.config, g.mines!, g.firstCell!).steps.pair);
-    const mines = levels.map((g) => g.config.mines);
-    // Новая глава начинается чуть легче, чем кончилась прошлая, но её вершина не ниже.
-    CHAPTER_STARTS.forEach((from, chapter) => {
-      const to = CHAPTER_STARTS[chapter + 1] ?? LEVEL_COUNT;
-      for (const values of [pairs.slice(from, to), mines.slice(from, to)]) {
-        expect(values).toEqual([...values].sort((a, b) => a - b));
-      }
-    });
-    expect(pairs.slice(0, 30)).toEqual(pairs.slice(0, 30).sort((a, b) => a - b));
-    expect([pairs[44]! < pairs[59]!, pairs[59]! < pairs[79]!, pairs[79]! < pairs[99]!]).toEqual([true, true, true]);
-    expect(new Set(levels.map((g) => [...g.mines!].join())).size).toBe(LEVEL_COUNT);
-    expect(CHAPTER_STARTS.map((i) => levels[i]!.config.width)).toEqual([7, 8, 8, 9, 9, 10, 12, 14]);
-  });
-
-  it('уровень закрыт, первый ход в любую клетку безопасен и ведёт к победе логикой', () => {
-    for (let index = 0; index < LEVEL_COUNT; index++) {
-      const mode = { kind: 'level', index } as const;
-      const { config, status, revealed, mines } = closedGame(mode);
-      expect([status, revealed.size, mines]).toEqual(['ready', 0, null]);
-      const area = config.width * config.height;
-      // На больших полях берём каждую одиннадцатую клетку: полный перебор делает tools/check-levels.ts.
-      for (let first = index % 11; first < area; first += area > 108 ? 11 : 1) {
-        const placed = minesFrom(mode, first);
-        const { solved, opening } = solve(config, placed, first);
-        const label = `уровень ${index + 1}, клетка ${first}`;
-        expect(placed.size, label).toBe(config.mines);
-        expect(solved, label).toBe(true);
-        expect(opening, label).toBeGreaterThan(3);
-        // На первых, обучающих уровнях мин мало, и открывается больше.
-        expect(opening / (area - config.mines), label).toBeLessThan(index < 5 ? 0.7 : 0.5);
-      }
-      const { firstCell, mines: known } = levelGame(index);
-      expect(minesFrom(mode, firstCell!)).toEqual(known);
-    }
-  }, 60_000);
-
-  it('выпущенные уровни не меняются', () => {
-    const text = Array.from({ length: 30 }, (_, i) => {
-      const g = levelGame(i);
-      return `${g.config.width}x${g.config.height}@${g.firstCell}:${[...g.mines!].join()}`;
-    }).join('\n');
-    expect(text).toMatchSnapshot();
-    const added = Array.from({ length: 70 }, (_, i) => {
-      const g = levelGame(30 + i);
-      return `${g.config.width}x${g.config.height}@${g.firstCell}:${[...g.mines!].join()}`;
-    }).join('\n');
-    expect(added).toMatchSnapshot('уровни 31–100');
-  });
-
-  it('с уровня 46 поля растут и больше экрана, до него помещаются целиком', () => {
-    const sizes = Array.from({ length: LEVEL_COUNT }, (_, i) => levelGame(i).config);
-    const area = sizes.slice(45).map((c) => c.width * c.height);
-    expect(area).toEqual([...area].sort((a, b) => a - b));
-    expect(sizes.slice(0, 45).every((c) => c.width <= 9 && c.height <= 12)).toBe(true);
-    expect(sizes.slice(45).every((c) => c.width > 9 && c.height > 12)).toBe(true);
-    expect(sizes[99]).toEqual({ width: 16, height: 24, mines: 75 });
+  it('«одно место в ряду» работает и называет ряд', () => {
+    const empty = new Array<number>(81).fill(0);
+    // Пятёрки в столбцах 0–7 закрывают весь верхний ряд, кроме последней клетки.
+    const values = [...empty];
+    [[1, 0], [2, 3], [3, 1], [4, 4], [5, 6], [6, 2], [7, 5], [8, 7]].forEach(([y, x]) => (values[y! * 9 + x!] = 5));
+    const step = findStep(values, ['line']);
+    expect(step).toMatchObject({ rule: 'line', cell: 8, digit: 5 });
+    expect(RULES).toEqual(['single', 'box', 'line']);
   });
 });

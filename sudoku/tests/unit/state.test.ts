@@ -1,344 +1,186 @@
-import { describe, expect, it } from 'vitest';
-import { newGame, randomMines, reveal, toggleFlag, type Game } from '../../src/engine/game';
-import { dailyGame, FREE_PLAY, LEVEL_COUNT, levelGame, type Mode } from '../../src/levels';
-import { dictionaries, formatTime, resolveLanguage } from '../../src/i18n';
+import * as fc from 'fast-check';
+import { describe, expect, it, vi } from 'vitest';
+import { LEVEL_COUNT, levelGame } from '../../src/levels';
 import { QueuedWriter } from '../../src/platform/storage';
+import { isUnlocked, nextLevel, parseProgress, recordLevel, starCount } from '../../src/state/progress';
 import { parseGame, serializeGame } from '../../src/state/save';
-import { isUnlocked, nextLevel, parseProgress, recordLevel } from '../../src/state/progress';
-import { Session } from '../../src/state/session';
-import { parseSettings } from '../../src/state/settings';
-import { EMPTY_STATS, parseStats, recordResult, resetStats, winPercent } from '../../src/state/stats';
+import { Session, type Action } from '../../src/state/session';
+import { DEFAULT_SETTINGS, parseSettings } from '../../src/state/settings';
 
-const MEDIUM = FREE_PLAY.medium;
-const free: Mode = { kind: 'free', difficulty: 'medium' };
-const pack = (game: Game, mode: Mode = free) => ({ game, mode, id: 'id-1', hints: 1, undos: 2, elapsedMs: 1234 });
-const ready = toggleFlag(newGame(MEDIUM, 'save', 2), 3);
-const playing = reveal(newGame(MEDIUM, 'save', 2), 35);
-const lost = reveal(playing, [...playing.mines!][0]!);
-const win = (game: Game): Game => {
-  let g = game;
-  for (let cell = 0; cell < 80; cell++) if (!g.mines!.has(cell)) g = reveal(g, cell);
-  return g;
+const fakeClock = () => {
+  let now = 0;
+  return { clock: () => now, pass: (ms: number) => (now += ms) };
 };
-const won = win(playing);
+const round = (session: Session) => parseGame(serializeGame(session.snapshot()));
+const blank = (level: number, skip = 0) => levelGame(level).givens.flatMap((v, c) => (v ? [] : [c]))[skip]!;
+
+const action = fc.oneof(
+  fc.record({ type: fc.constantFrom('place' as const, 'note' as const), cell: fc.nat(80), digit: fc.integer({ min: 1, max: 9 }) }),
+  fc.record({ type: fc.constant('erase' as const), cell: fc.nat(80) }),
+  fc.record({ type: fc.constantFrom('undo' as const, 'fill' as const) }),
+);
+const suited = (a: Action, size: number): Action => {
+  if (a.type === 'undo' || a.type === 'fill') return a;
+  const cell = a.cell % (size * size);
+  return a.type === 'erase' ? { ...a, cell } : { ...a, cell, digit: ((a.digit - 1) % size) + 1 };
+};
 
 describe('сохранение', () => {
-  it('восстанавливает каждый статус без изменений', () => {
-    for (const game of [ready, playing, toggleFlag(playing, [...playing.mines!][1]!), lost, won]) {
-      expect(parseGame(serializeGame(pack(game)))).toEqual(pack(game));
+  it('читается после любых ходов и возвращает ту же партию', () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 0, max: LEVEL_COUNT - 1 }), fc.array(action, { maxLength: 60 }), (level, actions) => {
+        const session = Session.start(level, 'id', () => 0);
+        for (const a of actions) session.dispatch(suited(a, session.game.shape.size));
+        expect(round(session)).toEqual(session.snapshot());
+      }),
+      { numRuns: 300 },
+    );
+  });
+
+  it('решения в файле нет', () => {
+    const session = Session.start(25, 'id', () => 0);
+    expect(serializeGame(session.snapshot())).not.toContain(session.game.solution.join(''));
+  });
+
+  it('законченные партии тоже читаются', () => {
+    const won = Session.start(3, 'id', () => 0);
+    won.game.solution.forEach((digit, cell) => won.dispatch({ type: 'place', cell, digit }));
+    expect(won.status).toBe('won');
+    expect(round(won)).toEqual(won.snapshot());
+    const lost = Session.start(25, 'id', () => 0);
+    for (let i = 0; i < 4; i++) {
+      const cell = blank(25, i);
+      lost.dispatch({ type: 'place', cell, digit: (lost.game.solution[cell]! % 9) + 1 });
     }
-    const level = pack(toggleFlag(levelGame(4), 4), { kind: 'level', index: 4 });
-    expect(parseGame(serializeGame(level))).toEqual(level);
-    const daily = pack(dailyGame('2026-12-26'), { kind: 'daily', day: '2026-12-26' });
-    expect(parseGame(serializeGame(daily))).toEqual(daily);
-    expect([ready, playing, lost, won].map((g) => g.status)).toEqual(['ready', 'playing', 'lost', 'won']);
+    expect(lost.status).toBe('lost');
+    expect(round(lost)).toEqual(lost.snapshot());
   });
 
-  it('открывает партию, сохранённую версией 0.1', () => {
-    const old =
-      '{"v":1,"config":{"width":9,"height":9,"mines":10},"seed":"old","generatorVersion":1,' +
-      '"firstCell":40,"mines":MINES,"revealed":[40],"flagged":[],"explodedCell":null,' +
-      '"status":"playing","elapsedMs":500}';
-    const mines = [...randomMines({ width: 9, height: 9, mines: 10 }, 'old', 40)];
-    const saved = parseGame(old.replace('MINES', JSON.stringify(mines)));
-    expect(saved).toMatchObject({ mode: { kind: 'classic' }, hints: 0, elapsedMs: 500 });
-    expect(saved!.game.status).toBe('playing');
-  });
-
-  it('открывает партию, сохранённую версией 0.2', () => {
-    const { id: _, undos: __, ...old } = JSON.parse(serializeGame(pack(playing)));
-    const saved = parseGame(JSON.stringify({ ...old, v: 2 }));
-    expect(saved).toEqual({ ...pack(playing), id: 'save', undos: 0 });
-  });
-
-  it('отвергает повреждённые и противоречивые данные', () => {
-    const good = JSON.parse(serializeGame(pack(playing)));
-    const mine = good.mines[0];
-    const free = [0, 1, 2, 3, 4, 5, 6, 7, 8].find((c) => !good.mines.includes(c));
-    const changes: object[] = [
-      { v: 99 },
-      { seed: 7 },
-      { seed: 'другой' },
-      { config: null },
-      { config: { width: 9, height: 9, mines: 90 } },
-      { config: { width: 10, height: 9, mines: 12 } },
-      { mode: null },
-      { mode: { kind: 'free', difficulty: 'hard' } },
-      { mode: { kind: 'free', difficulty: 'x' } },
-      { mode: { kind: 'level', index: 0 } },
-      { mode: { kind: 'level', index: 0 }, generator: 0 },
-      { mode: { kind: 'level', index: 99 }, generator: 0 },
-      { mode: { kind: 'classic' } },
-      { generator: 1 },
-      { hints: -1 },
-      { hints: 'x' },
-      { undos: -1 },
-      { id: null },
-      { mode: { kind: 'daily', day: '2026-12-26' }, generator: 0 },
-      { mode: { kind: 'daily', day: '2026-02-31' }, generator: 0 },
-      { mines: null },
-      { mines: good.mines.slice(1) },
-      { mines: [...good.mines.slice(1), free] },
-      { revealed: 'все' },
-      { revealed: [...good.revealed, good.revealed[0]] },
-      { revealed: [...good.revealed, 80] },
-      { revealed: [...good.revealed, mine] },
-      { flagged: [good.revealed[0]] },
-      { flagged: [-1] },
-      { firstCell: null },
-      { firstCell: 1.5 },
-      { status: 'won' },
-      { status: 'lost' },
-      { status: 'ready' },
-      { status: 'other' },
-      { explodedCell: mine },
-      { elapsedMs: -1 },
-      { elapsedMs: null },
-    ];
+  it('порченые данные отвергаются, а не ломают игру', () => {
+    const session = Session.start(25, 'id', () => 0);
+    const cell = blank(25);
+    const given = session.game.givens.findIndex(Boolean);
+    session.dispatch({ type: 'note', cell, digit: 4 });
+    const good = JSON.parse(serializeGame(session.snapshot())) as Record<string, unknown>;
     expect(parseGame(JSON.stringify(good))).not.toBeNull();
-    for (const change of changes) {
-      expect(parseGame(JSON.stringify({ ...good, ...change })), JSON.stringify(change)).toBeNull();
-    }
-    for (const text of ['', 'null', '[]', '{', '42', '"x"']) expect(parseGame(text)).toBeNull();
-  });
-
-  it('пишет по очереди и оставляет последнее значение', async () => {
-    const log: string[] = [];
-    let release: (() => void)[] = [];
-    const writer = new QueuedWriter({
-      get: async () => null,
-      set: (key, value) =>
-        new Promise((resolve) => {
-          log.push(`${key}=${value}`);
-          release.push(resolve);
-        }),
-    });
-    writer.write('game', '1');
-    writer.write('game', '2');
-    writer.write('stats', 'a');
-    writer.write('game', '3');
-    expect(log).toEqual(['game=1']);
-    const done = writer.flush();
-    for (let i = 0; i < 10; i++) {
-      release.splice(0).forEach((r) => r());
-      await Promise.resolve();
-      await Promise.resolve();
-    }
-    await done;
-    expect(log[0]).toBe('game=1');
-    expect(log.slice(1).sort()).toEqual(['game=3', 'stats=a']);
-    writer.write('game', '4');
-    expect(log.at(-1)).toBe('game=4');
-  });
-
-  it('ошибка записи не останавливает следующие', async () => {
-    const saved: string[] = [];
-    const writer = new QueuedWriter({
-      get: async () => null,
-      set: async (_, value) => {
-        if (value === 'bad') throw new Error('disk');
-        saved.push(value);
-      },
-    });
-    writer.write('a', 'bad');
-    writer.write('b', 'good');
-    await writer.flush();
-    expect(saved).toEqual(['good']);
+    const text = good.values as string;
+    const put = (at: number, c: string) => text.slice(0, at) + c + text.slice(at + 1);
+    const wrong = String((session.game.solution[cell]! % 9) + 1);
+    const bad: Record<string, unknown>[] = [
+      { v: 99 }, { v: undefined }, { id: 5 }, { mode: null }, { mode: { kind: 'level', index: 30 } },
+      { mode: { kind: 'level', index: 24 } }, { size: 6 }, { givens: text.replace('.', '1') }, { values: '123' },
+      { values: put(given, '.') }, { values: put(blank(25, 1), 'x') }, { values: put(blank(25, 1), wrong) },
+      { values: put(cell, wrong) }, { notes: [] }, { notes: (good.notes as number[]).map(() => 1) },
+      { history: [[[given, 0, 0]]] }, { history: [[]] }, { history: [[[cell, 10, 0]]] }, { history: 'x' },
+      { mistakes: [[cell, session.game.solution[cell]]] }, { mistakes: [[cell, Number(wrong)], [cell, Number(wrong)]] },
+      { hints: -1 }, { filled: 1 }, { elapsedMs: -5 }, { elapsedMs: null },
+    ];
+    for (const change of bad) expect(parseGame(JSON.stringify({ ...good, ...change })), JSON.stringify(change)).toBeNull();
+    for (const junk of ['', '{', 'null', '[]', '5', '"x"']) expect(parseGame(junk)).toBeNull();
   });
 });
 
-describe('партия и таймер', () => {
-  const setup = () => {
-    const time = { now: 1000 };
-    return { time, session: Session.free('medium', 'save', 'id', () => time.now) };
-  };
-
-  it('идёт с первого открытия, стоит на паузе и после конца', () => {
-    const { time, session } = setup();
-    time.now += 5000;
-    session.dispatch({ type: 'flag', cell: 0 });
-    time.now += 5000;
-    expect(session.elapsedMs).toBe(0);
-    session.dispatch({ type: 'flag', cell: 0 });
-    session.dispatch({ type: 'reveal', cell: 35 });
-    time.now += 3000;
-    expect(session.elapsedMs).toBe(3000);
-    session.pause();
-    session.pause();
-    time.now += 60_000;
-    expect(session.elapsedMs).toBe(3000);
-    expect(session.dispatch({ type: 'reveal', cell: 0 })).toBe(false);
+describe('партия', () => {
+  it('время стоит на паузе и после конца', () => {
+    const { clock, pass } = fakeClock();
+    const session = Session.start(0, 'id', clock);
     session.resume();
-    time.now += 500;
-    session.dispatch({ type: 'reveal', cell: [...session.game.mines!][0]! });
-    time.now += 9000;
+    pass(1000);
+    session.pause();
+    pass(5000);
+    expect(session.elapsedMs).toBe(1000);
+    expect(session.dispatch({ type: 'fill' })).toBe(false);
     session.resume();
-    time.now += 9000;
+    pass(500);
+    session.game.solution.forEach((digit, cell) => session.dispatch({ type: 'place', cell, digit }));
+    pass(9000);
+    expect(session.elapsedMs).toBe(1500);
     expect(session.isFinished).toBe(true);
-    expect(session.elapsedMs).toBe(3500);
   });
 
-  it('на уровне всё закрыто, время идёт с первого хода', () => {
-    const time = { now: 0 };
-    const session = Session.level(3, 'id', () => time.now);
-    expect([session.game.status, session.game.revealed.size]).toEqual(['ready', 0]);
-    time.now += 5000;
-    expect([session.elapsedMs, session.isInProgress]).toEqual([0, false]);
-    session.dispatch({ type: 'flag', cell: 0 });
-    session.dispatch({ type: 'reveal', cell: 0 });
-    expect(session.game.status).toBe('ready');
-    session.dispatch({ type: 'reveal', cell: 30 });
-    expect(session.game.status).toBe('playing');
-    expect(session.game.flagged.has(0)).toBe(true);
-    time.now += 1000;
-    expect([session.elapsedMs, session.isInProgress]).toEqual([1000, true]);
+  it('восстановленная стоит на паузе и продолжает счёт', () => {
+    const { clock, pass } = fakeClock();
+    const first = Session.start(20, 'id', clock);
+    first.resume();
+    pass(3000);
+    first.dispatch({ type: 'note', cell: blank(20), digit: 1 });
+    const second = Session.restore(round(first)!, clock);
+    pass(4000);
+    expect(second.isPaused).toBe(true);
+    expect(second.elapsedMs).toBe(3000);
+    second.resume();
+    pass(100);
+    expect(second.elapsedMs).toBe(3100);
   });
 
-  it('уровень и задача дня сохраняются до и после первого хода в любом месте', () => {
-    for (const session of [Session.level(8, 'id', () => 0), Session.daily('2026-12-26', 'id', () => 0)]) {
-      expect(parseGame(serializeGame(session.snapshot()))).toEqual(session.snapshot());
-      for (const cell of [0, 44, 79]) {
-        const { mode } = session;
-        const other = mode.kind === 'level' ? Session.level(8, 'id', () => 0) : Session.daily('2026-12-26', 'id', () => 0);
-        other.dispatch({ type: 'reveal', cell });
-        expect(other.game.status).toBe('playing');
-        expect(parseGame(serializeGame(other.snapshot()))).toEqual(other.snapshot());
-      }
-    }
+  it('звезду отнимают совет, ошибка и готовые заметки, но не отмена и не свои заметки', () => {
+    const start = () => Session.start(20, 'id', () => 0);
+    const cell = blank(20);
+    const calm = start();
+    calm.dispatch({ type: 'note', cell, digit: 1 });
+    calm.dispatch({ type: 'undo' });
+    expect(calm.isClean).toBe(true);
+    const hinted = start();
+    hinted.useHint();
+    expect(hinted.isClean).toBe(false);
+    const filled = start();
+    filled.dispatch({ type: 'fill' });
+    filled.dispatch({ type: 'undo' });
+    expect(filled.isClean).toBe(false);
+    expect(round(filled)?.filled).toBe(true);
+    const erred = start();
+    erred.dispatch({ type: 'place', cell, digit: (erred.game.solution[cell]! % 9) + 1 });
+    erred.dispatch({ type: 'undo' });
+    expect(erred.isClean).toBe(false);
   });
 
-  it('нетронутый уровень из версии 0.6 с открытым стартом начинается заново', () => {
-    const old = { ...pack(levelGame(0), { kind: 'level', index: 0 }), elapsedMs: 0 };
-    const saved = parseGame(serializeGame(old));
-    expect(saved).toEqual(old);
-    expect(Session.restore(saved!, () => 0).isInProgress).toBe(false);
-  });
-
-  it('отменить можно только роковой ход на уровне', () => {
-    const session = Session.level(3, 'id', () => 0);
-    session.dispatch({ type: 'reveal', cell: 30 });
-    const { mines, revealed } = session.game;
-    const mine = [...mines!][0]!;
-    expect(session.undo()).toBe(false);
-    session.dispatch({ type: 'reveal', cell: mine });
-    expect([session.game.status, session.canUndo]).toEqual(['lost', true]);
-    expect(session.undo()).toBe(true);
-    expect([session.game.status, session.undos, session.isClean, session.canUndo]).toEqual(['playing', 1, false, false]);
-    expect(session.game.revealed).toEqual(revealed);
-    const daily = Session.daily('2026-12-26', 'id', () => 0);
-    daily.dispatch({ type: 'reveal', cell: 30 });
-    daily.dispatch({ type: 'reveal', cell: [...daily.game.mines!][0]! });
-    expect(daily.canUndo).toBe(false);
-  });
-
-  it('на уровне три отмены, четвёртый взрыв заканчивает партию', () => {
-    let session = Session.level(3, 'id', () => 0);
-    session.dispatch({ type: 'reveal', cell: 30 });
-    const mine = [...session.game.mines!][0]!;
-    for (const left of [3, 2, 1]) {
-      expect(session.undosLeft).toBe(left);
-      session.dispatch({ type: 'reveal', cell: mine });
-      expect(session.undo()).toBe(true);
-      // Перезапуск игры счёт отмен не обнуляет.
-      session = Session.restore(parseGame(serializeGame(session.snapshot()))!, () => 0);
-      session.resume();
-    }
-    session.dispatch({ type: 'reveal', cell: mine });
-    expect([session.undosLeft, session.canUndo, session.undo(), session.game.status]).toEqual([0, false, false, 'lost']);
-    expect(Session.free('easy', 'x', 'id', () => 0).undosLeft).toBe(0);
-  });
-
-  it('восстанавливается на паузе с тем же временем', () => {
-    const time = { now: 50 };
-    const session = Session.restore({ ...pack(playing), elapsedMs: 7000 }, () => time.now);
-    time.now += 1000;
-    expect(session.isPaused).toBe(true);
-    expect(session.elapsedMs).toBe(7000);
-    session.resume();
-    time.now += 1000;
-    expect(session.elapsedMs).toBe(8000);
-  });
-
-  it('есть что продолжать только в начатой партии', () => {
-    const at = (game: Game) => Session.restore({ ...pack(game), elapsedMs: 0 }, () => 0).isInProgress;
-    expect([newGame(MEDIUM, 'x', 2), ready, playing, won, lost].map(at)).toEqual([
-      false,
-      true,
-      true,
-      false,
-      false,
-    ]);
+  it('нетронутая партия начатой не считается', () => {
+    const session = Session.start(20, 'id', () => 0);
+    expect(session.isInProgress).toBe(false);
+    session.dispatch({ type: 'note', cell: blank(20), digit: 1 });
+    expect(session.isInProgress).toBe(true);
   });
 });
 
-describe('статистика и настройки', () => {
-  const result = (gameId: string, won: boolean, elapsedMs: number, hints = 0) =>
-    ({ gameId, board: 'easy', won, elapsedMs, clean: hints === 0 }) as const;
-
-  it('одна партия засчитывается один раз, рекорд только без подсказок', () => {
-    let s = recordResult(EMPTY_STATS, result('a', true, 9000));
-    expect(recordResult(s, result('a', true, 9000))).toBe(s);
-    s = recordResult(s, result('b', true, 100, 1));
-    expect(s).toMatchObject({ played: 2, won: 2, streak: 2, best: { easy: 9000 } });
-    s = recordResult(s, { ...result('h', true, 50), board: 'hard' });
-    s = recordResult(s, result('c', false, 10));
-    expect(s).toMatchObject({ played: 4, won: 3, streak: 0, best: { easy: 9000, hard: 50 } });
-    expect(winPercent(s)).toBe(75);
-    const cleared = resetStats(s);
-    expect(cleared.played).toBe(0);
-    expect(recordResult(cleared, result('c', false, 10))).toBe(cleared);
-    expect(parseStats(JSON.parse(JSON.stringify(s)))).toEqual(s);
+describe('прогресс', () => {
+  it('открыты три уровня вперёд, чистый результат не ухудшается', () => {
+    expect([0, 1, 2, 3].map((i) => isUnlocked({}, i))).toEqual([true, true, true, false]);
+    let progress = recordLevel({}, 0, 5000, true);
+    progress = recordLevel(progress, 0, 100, false);
+    expect(progress[0]).toEqual({ bestMs: 5000, clean: true });
+    progress = recordLevel(progress, 0, 4000, true);
+    expect(progress[0]).toEqual({ bestMs: 4000, clean: true });
+    expect(nextLevel(progress)).toBe(1);
+    expect(starCount(progress)).toBe(1);
+    expect(parseProgress({ 0: { bestMs: 1, clean: true }, 1: { bestMs: -1 }, 99: { bestMs: 1 } })).toEqual({ 0: { bestMs: 1, clean: true } });
   });
+});
 
-  it('статистика версии 0.1 сохраняется', () => {
-    const old = { played: 5, won: 2, streak: 1, bestMs: 61_000, lastGameId: 'z' };
-    expect(parseStats(old)).toEqual({
-      played: 5, won: 2, streak: 1, best: { classic: 61_000 }, lastGameId: 'z',
-    });
+it('испорченная настройка не сбрасывает остальные', () => {
+  expect(parseSettings({ sound: false, theme: 'neon', language: 'en', highlight: 'x' })).toEqual({
+    ...DEFAULT_SETTINGS, sound: false, language: 'en',
   });
+  expect(parseSettings(null)).toEqual(DEFAULT_SETTINGS);
+});
 
-  it('прогресс: открыты три уровня вперёд, результат только улучшается', () => {
-    let p = parseProgress(null);
-    expect([0, 2, 3].map((i) => isUnlocked(p, i))).toEqual([true, true, false]);
-    p = recordLevel(p, 0, 5000, false);
-    expect([3, 4].map((i) => isUnlocked(p, i))).toEqual([true, false]);
-    p = recordLevel(p, 0, 9000, true);
-    expect(p[0]).toEqual({ bestMs: 9000, clean: true });
-    p = recordLevel(p, 0, 100, false);
-    p = recordLevel(p, 0, 8000, true);
-    expect(p[0]).toEqual({ bestMs: 8000, clean: true });
-    expect(nextLevel(p)).toBe(1);
-    expect(parseProgress(JSON.parse(JSON.stringify(p)))).toEqual(p);
-    expect(parseProgress({ 0: { bestMs: 'x' }, 1: null, 177: { bestMs: 1 }, 2: { bestMs: 3 } })).toEqual({
-      2: { bestMs: 3, clean: false },
-    });
-    let all = p;
-    for (let i = 0; i < LEVEL_COUNT; i++) all = recordLevel(all, i, 1, true);
-    expect(nextLevel(all)).toBeNull();
+it('запись идёт по очереди, остаётся последнее значение', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  const log: string[] = [];
+  let fail = true;
+  const writer = new QueuedWriter({
+    get: async () => null,
+    set: async (_, value) => {
+      await Promise.resolve();
+      if (fail) {
+        fail = false;
+        throw new Error('нет места');
+      }
+      log.push(value);
+    },
   });
-
-  it('повреждённые данные заменяются безопасными', () => {
-    expect(parseStats('x')).toEqual(EMPTY_STATS);
-    expect(parseStats({ played: 1, won: 5, streak: 0 })).toEqual(EMPTY_STATS);
-    expect(parseStats({ played: 5, won: 1, streak: 1, bestMs: 'x' }).best).toEqual({});
-    expect(parseSettings({ sound: false, vibration: 'да', language: 'xx' })).toEqual({
-      theme: 'dark',
-      hold: 'normal',
-      sound: false,
-      music: 'clock',
-      vibration: true,
-      showTimer: true,
-      reduceMotion: false,
-      language: 'auto',
-    });
-  });
-
-  it('язык и время', () => {
-    expect(resolveLanguage('auto', ['ru-RU'])).toBe('ru');
-    expect(resolveLanguage('auto', ['de-DE', 'ru'])).toBe('en');
-    expect(resolveLanguage('auto', [])).toBe('en');
-    expect(resolveLanguage('en', ['ru'])).toBe('en');
-    expect(Object.keys(dictionaries.en).sort()).toEqual(Object.keys(dictionaries.ru).sort());
-    expect([0, 59_999, 60_000, 3_725_000].map(formatTime)).toEqual(['0:00', '0:59', '1:00', '62:05']);
-  });
+  for (const value of ['1', '2', '3']) writer.write('game', value);
+  await writer.flush();
+  writer.write('game', '4');
+  await writer.flush();
+  expect(log).toEqual(['3', '4']);
 });
