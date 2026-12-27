@@ -1,0 +1,8 @@
+{
+  "appId": "com.g004.desyatka.dev",
+  "appName": "Number Match",
+  "webDir": "dist",
+  "backgroundColor": "#2f1d28",
+  "android": { "webContentsDebuggingEnabled": false },
+  "plugins": { "SystemBars": { "style": "LIGHT", "initialViewportFitValueHint": "cover" } }
+}

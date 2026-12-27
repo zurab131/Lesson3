@@ -1,0 +1,37 @@
+import './ui/styles.css';
+import { Capacitor, registerPlugin, SystemBars, SystemBarsStyle } from '@capacitor/core';
+import { DeviceFeedback } from './platform/feedback';
+import { deviceLifecycle } from './platform/lifecycle';
+import { deviceStore } from './platform/storage';
+import { DesyatkaApp } from './ui/app';
+
+/** Метка партии. */
+function randomId(): string {
+  const parts = crypto.getRandomValues(new Uint32Array(3));
+  return Array.from(parts, (n) => n.toString(36)).join('-');
+}
+
+const Frame = registerPlugin<{ setColor(options: { color: string; dark: boolean }): Promise<void> }>('Frame');
+
+/** Полосы под часами и кнопками телефона повторяют цвет оформления, следующая заставка тоже. */
+function setBars(color: string, dark: boolean): void {
+  if (!Capacitor.isNativePlatform()) return;
+  // Android не понимает короткую запись цвета вроде #fff.
+  const full = color.replace(/^#(.)(.)(.)$/, '#$1$1$2$2$3$3');
+  // Порядок важен: setStyle сбрасывает фон окна.
+  SystemBars.setStyle({ style: dark ? SystemBarsStyle.Dark : SystemBarsStyle.Light })
+    .then(() => Frame.setColor({ color: full, dark }))
+    .catch(() => undefined);
+}
+
+// Шрифт заголовков нужен сразу, иначе название мигнёт при первом показе.
+for (const font of ['600 1em "Unbounded"', '700 1em "Manrope"']) void document.fonts.load(font, 'CС').catch(() => undefined);
+
+void new DesyatkaApp(document.getElementById('app')!, {
+  store: deviceStore,
+  feedback: new DeviceFeedback(),
+  lifecycle: deviceLifecycle,
+  clock: () => performance.now(),
+  createId: randomId,
+  setBars,
+}).start();
