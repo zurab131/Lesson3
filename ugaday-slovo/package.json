@@ -1,0 +1,40 @@
+{
+  "name": "ugaday-slovo-g006",
+  "version": "0.1.0",
+  "scripts": {
+    "test": "vitest run",
+    "dev": "vite",
+    "test:e2e": "playwright test",
+    "lint": "oxlint src tests",
+    "typecheck": "tsc",
+    "build": "tsc && vite build",
+    "android:sync": "npm run build && cap sync android",
+    "android:apk": "npm run android:sync && node tools/build-apk.mjs",
+    "levels": "node tools/make-levels.mjs"
+  },
+  "license": "UNLICENSED",
+  "type": "module",
+  "dependencies": {
+    "@capacitor/android": "9.2.1",
+    "@capacitor/app": "9.0.3",
+    "@capacitor/core": "9.2.1",
+    "@capacitor/haptics": "9.0.0",
+    "@capacitor/preferences": "9.0.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "9.2.1",
+    "@fontsource/inter": "6.0.0",
+    "@fontsource/manrope": "6.0.0",
+    "@playwright/test": "1.63.0",
+    "@types/node": "24.19.5",
+    "fast-check": "5.0.1",
+    "oxlint": "1.99.0",
+    "typescript": "7.1.2",
+    "vite": "8.4.6",
+    "vitest": "5.1.2"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=24"
+  }
+}

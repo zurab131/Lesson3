@@ -1,0 +1,43 @@
+// Записывает музыку в файлы, чтобы послушать отдельно от игры.
+// Запуск: OUT=папка node tools/audio.mjs. Нужен ffmpeg.
+import { chromium } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'vite';
+
+const out = process.env.OUT ?? 'dist-audio';
+mkdirSync(out, { recursive: true });
+const server = await createServer({ server: { port: 4190, strictPort: true }, logLevel: 'error' });
+await server.listen();
+const browser = await chromium.launch();
+const page = await browser.newPage();
+await page.goto('http://localhost:4190/');
+
+for (const name of ['swing', 'crickets', 'radiola']) {
+  const base64 = await page.evaluate(async (what) => {
+    const { writeMusic, BEAT, BEATS } = await import('/src/platform/music.ts');
+    const bars = Math.round(50 / (BEATS[what] * BEAT[what]));
+    const seconds = bars * BEATS[what] * BEAT[what] + 2;
+    const context = new OfflineAudioContext(2, Math.round(seconds * 44100), 44100);
+    writeMusic(context, what, bars);
+    const buffer = await context.startRendering();
+    const [left, right] = [buffer.getChannelData(0), buffer.getChannelData(1)];
+    const pcm = new Float32Array(buffer.length * 2);
+    for (let i = 0; i < buffer.length; i++) {
+      pcm[i * 2] = left[i];
+      pcm[i * 2 + 1] = right[i];
+    }
+    const blob = new Blob([pcm.buffer]);
+    return await new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result.split(',')[1]);
+      reader.readAsDataURL(blob);
+    });
+  }, name);
+  const raw = `${out}/${name}.f32`;
+  writeFileSync(raw, Buffer.from(base64, 'base64'));
+  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'f32le', '-ar', '44100', '-ac', '2', '-i', raw, `${out}/${name}.wav`]);
+  rmSync(raw);
+}
+await browser.close();
+await server.close();

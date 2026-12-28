@@ -1,0 +1,8 @@
+{
+  "appId": "com.g006.ugadayslovo.dev",
+  "appName": "Guess the Word",
+  "webDir": "dist",
+  "backgroundColor": "#1f2918",
+  "android": { "webContentsDebuggingEnabled": false },
+  "plugins": { "SystemBars": { "style": "LIGHT", "initialViewportFitValueHint": "cover" } }
+}

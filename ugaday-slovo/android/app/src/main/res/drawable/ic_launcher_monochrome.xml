@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Создано tools/make-icon.mjs -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+<group android:translateX="24" android:translateY="17" android:scaleX="0.135" android:scaleY="0.135">
+<path android:strokeColor="#FFFFFF" android:strokeWidth="20" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000" android:pathData="M152 366Q148 220 151 76M104 367Q160 362 226 367M138 80Q230 75 322 79M152 138Q180 108 208 82" />
+<path android:strokeColor="#FFFFFF" android:strokeWidth="12" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000" android:pathData="M316 80Q318 100 316 122" />
+<path android:strokeColor="#FFFFFF" android:strokeWidth="17" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000" android:pathData="M316 124A33 33 0 1 0 316.100 124ZM316 190Q319 236 316 276M316 276Q304 306 286 336M316 276Q330 306 348 335M317 212Q298 232 276 254M317 212Q336 232 358 252" />
+<path android:fillColor="#FFFFFF" android:pathData="M228.273,414h15.967a6.273,6.273 0 0 1 6.273,6.273v15.967a6.273,6.273 0 0 1 -6.273,6.273h-15.967a6.273,6.273 0 0 1 -6.273,-6.273v-15.967a6.273,6.273 0 0 1 6.273,-6.273z" />
+<path android:fillColor="#FFFFFF" android:pathData="M228.273,449.07h15.967a6.273,6.273 0 0 1 6.273,6.273v15.967a6.273,6.273 0 0 1 -6.273,6.273h-15.967a6.273,6.273 0 0 1 -6.273,-6.273v-15.967a6.273,6.273 0 0 1 6.273,-6.273z" />
+<path android:fillColor="#FFFFFF" android:pathData="M263.342,449.07h15.967a6.273,6.273 0 0 1 6.273,6.273v15.967a6.273,6.273 0 0 1 -6.273,6.273h-15.967a6.273,6.273 0 0 1 -6.273,-6.273v-15.967a6.273,6.273 0 0 1 6.273,-6.273z" />
+<group android:rotation="12" android:pivotX="272.751" android:pivotY="419.988"><path android:fillColor="#FFFFFF" android:pathData="M264.768,405.732h15.967a6.273,6.273 0 0 1 6.273,6.273v15.967a6.273,6.273 0 0 1 -6.273,6.273h-15.967a6.273,6.273 0 0 1 -6.273,-6.273v-15.967a6.273,6.273 0 0 1 6.273,-6.273z" /></group>
+</group>
+</vector>

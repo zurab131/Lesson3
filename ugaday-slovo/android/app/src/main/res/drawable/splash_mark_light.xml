@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Создано tools/make-icon.mjs -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="288dp" android:height="288dp" android:viewportWidth="288" android:viewportHeight="288">
+<path android:fillColor="#183630" android:pathData="M105.84,100.5h23.52a9.24,9.24 0 0 1 9.24,9.24v23.52a9.24,9.24 0 0 1 -9.24,9.24h-23.52a9.24,9.24 0 0 1 -9.24,-9.24v-23.52a9.24,9.24 0 0 1 9.24,-9.24z" />
+<path android:fillColor="#183630" android:pathData="M105.84,152.16h23.52a9.24,9.24 0 0 1 9.24,9.24v23.52a9.24,9.24 0 0 1 -9.24,9.24h-23.52a9.24,9.24 0 0 1 -9.24,-9.24v-23.52a9.24,9.24 0 0 1 9.24,-9.24z" />
+<path android:fillColor="#183630" android:pathData="M157.5,152.16h23.52a9.24,9.24 0 0 1 9.24,9.24v23.52a9.24,9.24 0 0 1 -9.24,9.24h-23.52a9.24,9.24 0 0 1 -9.24,-9.24v-23.52a9.24,9.24 0 0 1 9.24,-9.24z" />
+<group android:rotation="12" android:pivotX="171.36" android:pivotY="109.32"><path android:fillColor="#F38465" android:pathData="M159.6,88.32h23.52a9.24,9.24 0 0 1 9.24,9.24v23.52a9.24,9.24 0 0 1 -9.24,9.24h-23.52a9.24,9.24 0 0 1 -9.24,-9.24v-23.52a9.24,9.24 0 0 1 9.24,-9.24z" /></group>
+</vector>
