@@ -9,6 +9,7 @@
 | Волна и циферблат из блёсток | `src/ui/effects.ts` |
 | Сигналы | `src/platform/feedback.ts`, звуковых файлов нет |
 | 30 уровней | `tools/make-levels.ts` |
+| Иконки и снимки игр серии | `src/library/assets/`, общая витрина владельца |
 | Знак GRIDMORO, значок, заставка | `src/ui/brand.ts`, `tools/make-icon.mjs`, по материалам владельца |
 
 ## Чужое, входит в APK

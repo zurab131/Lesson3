@@ -620,6 +620,9 @@ test('на английских экранах нет русского', async (
   await button(page, 'How to play').tap();
   await clean();
   await page.locator('.sheet .button, .sheet .icon-button').last().tap();
+  await button(page, 'Our games').tap();
+  await clean();
+  await button(page, 'Back').tap();
   await page.locator('.menu .button', { hasText: /^Play/ }).tap();
   await clean();
 });

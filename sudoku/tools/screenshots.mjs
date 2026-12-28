@@ -86,6 +86,9 @@ async function shots(theme, locale) {
     await page.screenshot({ path: `${out}/${theme}-${locale.slice(0, 2)}-${name}.png` });
   };
   await shot('1-home');
+  await page.locator('.shelf-button').tap();
+  await shot('13-our-games');
+  await page.locator('.bar .icon-button').first().tap();
   await play(page).tap();
   await shot('10-tiers');
   await page.locator('.tier').nth(4).tap();
@@ -158,6 +161,9 @@ async function narrow(locale) {
     await page.screenshot({ path: `${out}/320-${locale.slice(0, 2)}-${name}.png` });
   };
   await shot('1-home');
+  await page.locator('.shelf-button').tap();
+  await shot('4-our-games');
+  await page.locator('.bar .icon-button').first().tap();
   await journey(page).tap();
   await page.locator('.level.next').tap();
   await shot('2-keys');

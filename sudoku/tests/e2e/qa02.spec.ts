@@ -77,8 +77,8 @@ test('QA-04: порядок меню по статье 10', async ({ page }) => 
   await page.locator('[data-key="11"]').tap();
   await page.locator('[data-key="1"]').tap();
   await button(page, 'Назад').tap();
-  const names = await page.locator('.menu .button').evaluateAll((l) => l.map((e) => e.firstChild!.textContent));
-  expect(names).toEqual(['Продолжить', 'Путешествие', 'Играть', 'Настройки', 'Как играть']);
+  const names = await page.locator('.menu .button').evaluateAll((l) => l.map((e) => (e.matches('.shelf-button') ? e : e.firstChild!).textContent));
+  expect(names).toEqual(['Продолжить', 'Путешествие', 'Играть', 'Наши игры', 'Настройки', 'Как играть']);
 });
 
 test('Новое правило: шестая и седьмая ошибки не заканчивают игру', async ({ page }) => {

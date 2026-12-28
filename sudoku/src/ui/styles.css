@@ -587,6 +587,18 @@ h2:focus-visible { outline: none; }
 .panel .button:not(.primary) { background: var(--cell-bg); }
 .hint { margin: -4px 0 18px; font-size: 1.0625rem; color: var(--quiet); line-height: 1.4; text-align: center; }
 .scroll .hint { margin-top: 4px; }
+
+/* «Наши игры»: сама витрина общая, здесь только цвета и знак */
+.library-logo { width: 190px; margin: 4px auto 14px; }
+.library-logo svg { display: block; width: 100%; }
+.library {
+  --lib-ink: var(--ink);
+  --lib-card: var(--panel);
+  --lib-line: var(--edge);
+  --lib-accent: var(--accent);
+}
+[data-theme='dark'] .library { --lib-board: #8c5a35; --lib-board-edge: #5f3a20; }
+[data-theme='contrast'] .library { --lib-board: #000000; --lib-board-edge: #000000; }
 .options { margin-bottom: 18px; }
 .option {
   display: flex;

@@ -13,6 +13,10 @@ import { hasEffects, HOLDS, isSoft, parseSettings, THEMES, type Settings } from 
 import { clear, h } from './dom';
 import { freshView, GameScreen, type View } from './game-screen';
 import { icon, useSoftIcons } from './icons';
+import { logoSvg } from './brand';
+import { libraryIcons, libraryView } from '../library/view';
+import type { Catalog } from '../library/catalog';
+import catalog from '../library/catalog.json';
 import { showSplash } from './splash';
 
 export interface AppPlatform {
@@ -27,7 +31,9 @@ export interface AppPlatform {
 type Toggle = 'sound' | 'vibration' | 'showTimer' | 'highlight' | 'reduceMotion';
 /** Сколько секунд длится пробная реклама. */
 const AD_SECONDS = 5;
-type Screen = 'home' | 'tiers' | 'levels' | 'game';
+/** Общая витрина серии. В сборке для магазина testBuild станет false: пробных ссылок там быть не должно. */
+const LIBRARY = { catalog: catalog as Catalog, current: 'g003', store: 'android', testBuild: true } as const;
+type Screen = 'home' | 'library' | 'tiers' | 'levels' | 'game';
 
 export class SudokuApp {
   private readonly writer: QueuedWriter;
@@ -149,6 +155,7 @@ export class SudokuApp {
         started ? button(t.continue, () => this.resumeGame(), modeName(t, started.mode), 'primary') : null,
         button(t.journey, () => this.showLevels(), `${doneCount(progress)} / ${LEVEL_COUNT}`, started ? '' : 'primary'),
         button(t.play, () => this.showTiers(), this.free.last === null ? '' : t.tiers[this.free.last]),
+        h('button', { class: 'button shelf-button', onclick: () => this.showLibrary() }, libraryIcons(LIBRARY), t.ourGames),
         h('div', { class: 'menu-row' }, button(t.settings, () => this.openSettings(), '', 'quiet'), button(t.help, () => this.openHelp(), '', 'quiet')),
       ),
     );
@@ -158,6 +165,35 @@ export class SudokuApp {
     const base = cover.getBoundingClientRect();
     const box = land.getBoundingClientRect();
     cover.prepend(homeScene(theme, cover.clientWidth, cover.scrollHeight, box.top - base.top, box.bottom - base.top - 14));
+  }
+
+  private showLibrary(): void {
+    const t = this.text;
+    const logo = h('div', { class: 'library-logo', role: 'img', 'aria-label': 'GRIDMORO' });
+    // Строка собрана нашим кодом из постоянных чисел.
+    logo.innerHTML = logoSvg(this.settings.theme === 'dark');
+    const shelf = libraryView({
+      ...LIBRARY,
+      language: this.language,
+      still: this.isCalm,
+      button: 'button primary',
+      open: (url) => void window.open(url, '_blank'),
+    });
+    this.show(
+      'library',
+      h(
+        'main',
+        { class: 'screen page' },
+        h(
+          'div',
+          { class: 'bar' },
+          h('button', { class: 'icon-button', 'aria-label': t.back, onclick: () => this.showHome() }, icon('back')),
+          h('h1', {}, t.ourGames),
+          h('span', { class: 'tally' }),
+        ),
+        h('div', { class: 'scroll' }, logo, shelf),
+      ),
+    );
   }
 
   /** Игрок сам выбирает трудность. */
