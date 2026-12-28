@@ -1,0 +1,1 @@
+<?xml version="1.0" encoding="utf-8"?><resources><string name="app_name">Hangman</string><color name="paper">#ffffff</color><style name="App" parent="android:Theme.Material.Light.NoActionBar"><item name="android:windowBackground">@color/paper</item><item name="android:statusBarColor">#1d3aa0</item></style></resources>
