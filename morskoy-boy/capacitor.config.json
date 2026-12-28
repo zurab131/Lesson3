@@ -1,0 +1,8 @@
+{
+  "appId": "com.g005.morskoyboy.dev",
+  "appName": "Sea Battle",
+  "webDir": "dist",
+  "backgroundColor": "#10262f",
+  "android": { "webContentsDebuggingEnabled": false },
+  "plugins": { "SystemBars": { "style": "LIGHT", "initialViewportFitValueHint": "cover" } }
+}
