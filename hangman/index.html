@@ -1,117 +1,90 @@
 <!DOCTYPE html>
 <html lang="ru"><head><meta charset="utf-8">
-<title>Виселица Амана</title>
-<meta name="claude:search" content="Игра «Виселица» на русском языке по Библии. Игрок угадывает по буквам людей, места, предметы и археологические находки 2025–2026 годов, спасая Мардохея от виселицы Амана из книги Есфирь. Закатная сцена у персидского дворца, буквы на глазурованных плитках. Другие названия: hangman, угадай слово, библейская викторина.">
+<title>Виселица</title>
+<meta name="claude:search" content="Классическая детская игра «Виселица» на листке в клетку, на русском языке. Игрок получает туманное объяснение, называет буквы или слово целиком, а за каждую ошибку ручкой дорисовывается одна палочка. Слова взяты из Библии и недавних археологических находок, можно загадать своё слово другу. Другие названия: hangman, балда, угадай слово по буквам.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;600&family=Yeseva+One&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Golos+Text:wght@400;600&display=swap">
 <style>
-:root{color-scheme:light;--teal:#0c626b;--deep:#074149;--tile:#fff6e3;--ink:#0a3238;--red:#b91f45;--plum:#5b2350}
+:root{color-scheme:light dark;--paper:light-dark(#fff,#121c40);--grid:light-dark(#cfe0f3,#22305f);--ink:light-dark(#1d3aa0,#c3d3ff);--text:light-dark(#18213f,#eef2ff);--red:light-dark(#cc1f3a,#ff7d8f);--on:light-dark(#fff,#121c40)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
-body{margin:0;background:var(--teal);color:#fff;font:16px/1.5 "Golos Text",system-ui,sans-serif;overflow-x:clip}
-main{min-height:100%;display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr)}
-#scene{position:relative;background:#f28d6b;min-height:300px}
-#scene svg{position:absolute;inset:0;width:100%;height:100%}
-#play{padding:clamp(18px,3vw,44px);display:flex;flex-direction:column;gap:16px;justify-content:center;width:100%;max-width:640px;margin:0 auto}
-h1{font:400 clamp(32px,4vw,46px)/1.05 "Yeseva One",Georgia,serif;margin:0;text-wrap:balance}
+body{margin:0;color:var(--text);font:16px/1.5 "Golos Text",system-ui,sans-serif;overflow-x:clip;background:linear-gradient(var(--grid) 1px,transparent 1px) 0 0/24px 24px,linear-gradient(90deg,var(--grid) 1px,transparent 1px) 0 0/24px 24px var(--paper)}
+main{min-height:100%;max-width:1160px;margin:auto;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr)}
+#draw{display:grid;place-items:center;padding:24px;border-right:2px solid var(--red)}
+#draw svg{width:100%;height:min(76vh,600px)}
+#draw path,#draw circle{fill:none;stroke:var(--ink);stroke-width:6;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1;stroke-dashoffset:1;opacity:0}
+#draw .on{opacity:1;stroke-dashoffset:0;transition:stroke-dashoffset .5s ease-out}
+#draw .new{stroke:var(--red)}
+#play{padding:24px clamp(16px,3vw,44px);display:flex;flex-direction:column;gap:14px;justify-content:center}
+h1,h2,#clue{font-family:Caveat,"Segoe Print",cursive;font-weight:700;margin:0;line-height:1.05}
+h1{font-size:46px;color:var(--ink)}h2{font-size:36px}
+#clue{font-size:clamp(28px,3.4vw,36px);text-wrap:balance}
 p{margin:0}
-#story{color:#d6eef0}
+#cat{flex:1;max-width:280px;text-overflow:ellipsis}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-button,select,input{font:600 16px "Golos Text",system-ui,sans-serif;min-height:44px;border-radius:8px;border:0;padding:8px 14px;color:var(--ink);background:var(--tile)}
-button{cursor:pointer}
-button.quiet{background:var(--deep);color:#fff}
-button.main{background:var(--red);color:#fff}
-select{background:var(--deep);color:#fff}
-:focus-visible{outline:3px solid #fff;outline-offset:2px}
-#clue{font-size:18px}
-#word{display:grid;gap:5px;justify-content:start}
-#word span{aspect-ratio:5/6;display:grid;place-items:center;background:var(--deep);border-bottom:4px solid var(--tile);border-radius:6px 6px 2px 2px;font:400 clamp(17px,5cqi,30px)/1 "Yeseva One",Georgia,serif}
-#word span.open{background:var(--tile);color:var(--ink)}
-#word span.missed{background:var(--red);color:#fff}
+button,select,input{font:600 16px "Golos Text",system-ui,sans-serif;min-height:44px;border-radius:4px;border:2px solid var(--ink);padding:6px 14px;color:var(--ink);background:var(--paper)}
+button{cursor:pointer}button:hover:enabled{background:var(--grid)}
+button.main,button.main:hover:enabled{background:var(--ink);color:var(--on)}button.main:hover{text-decoration:underline}
+button:disabled{cursor:default}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
 #wrap{container-type:inline-size}
-#keys{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px}
-#keys button{padding:0;font-size:19px;box-shadow:inset 0 -4px #e5cf9f}
-#keys button:hover:enabled{background:#fff}
-#keys button:disabled{cursor:default;box-shadow:none}
-#keys .hit{background:#2ea39a;color:#04282c}
-#keys .miss{background:var(--deep);color:#8fbcc1;text-decoration:line-through}
-#end{background:var(--tile);color:var(--ink);border-radius:12px;padding:20px;display:grid;gap:12px;justify-items:start}
-#end h2{font:400 26px/1.1 "Yeseva One",Georgia,serif;margin:0}
-#endh{outline:0}
-select{flex:1 1 0;padding-inline:10px;text-overflow:ellipsis}
-#end a{color:var(--red)}
-#stats{color:#d6eef0;font-size:15px}
+#word{display:grid}
+#word span{aspect-ratio:1;min-height:0;overflow:hidden;display:grid;place-items:center;border:2px solid var(--ink);margin-right:-2px;background:var(--paper);color:var(--ink);font:700 clamp(19px,8cqi,38px)/1 Caveat,"Segoe Print",cursive}
+#word .missed{color:var(--red)}
+#keys{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:5px}
+#keys button{padding:0;font-size:18px;border-width:1px}
+#keys .hit{background:var(--ink);color:var(--on)}
+#keys .miss{color:var(--red);border-color:var(--grid);text-decoration:line-through 2px}
+#say{flex-wrap:nowrap}#guess{flex:1;width:100%}#say button{flex:none}
+#end{display:grid;gap:12px;justify-items:start;background:var(--paper);border:2px solid var(--ink);border-radius:4px;padding:18px}
+#endh{outline:0}#end.lost h2{color:var(--red)}
+#end a{color:var(--ink)}
 [hidden]{display:none!important}
-dialog{border:0;border-radius:14px;background:var(--tile);color:var(--ink);padding:24px;width:min(420px,calc(100% - 32px))}
-dialog::backdrop{background:#04282cc0}
-dialog form{display:grid;gap:12px}
-dialog input{width:100%;background:#fff;border:2px solid var(--teal)}
-dialog h2{margin:0;font:400 24px/1.1 "Yeseva One",Georgia,serif}
+dialog{border:2px solid var(--ink);border-radius:6px;background:var(--paper);color:var(--text);padding:24px;width:min(440px,calc(100% - 32px))}
+dialog::backdrop{background:#0a1230a0}
+dialog form{display:grid;gap:12px}dialog input{width:100%}
 #err{color:var(--red);min-height:1.5em}
-.part{opacity:0}.part.on{opacity:1;animation:in .35s ease-out}
-@keyframes in{from{opacity:0;transform:translateY(-14px)}}
-#gal{transform-origin:200px 432px;transition:transform .9s cubic-bezier(.6,0,.9,.6)}
-.won #gal{transform:rotate(-86deg)}
-#free{opacity:0}.won #free{opacity:1;transition:opacity .5s .5s}
-.won #man{display:none}
 @media(max-width:699px){
- main{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(230px,34vh) auto}
- #scene{min-height:0}
- #play{padding:16px;gap:12px;justify-content:start}
- #story{display:none}
+ main{grid-template-columns:minmax(0,1fr);align-content:start}
+ #draw{padding:8px;border-right:0;border-bottom:2px solid var(--red)}
+ #draw svg{height:clamp(150px,23vh,260px)}
+ #play{padding:14px 16px;gap:10px;justify-content:start}
+ h1{font-size:34px}
 }
-@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style></head><body>
 <main>
-<div id="scene">
-<svg viewBox="0 0 600 520" preserveAspectRatio="xMidYMid meet" role="img" aria-labelledby="scenetext"><title id="scenetext">Виселица перед дворцом в Сузах</title>
-<defs>
-<linearGradient id="sky" x2="0" y2="1"><stop stop-color="#e8705f"/><stop offset="1" stop-color="#ffd79c"/></linearGradient>
-<linearGradient id="wood" x2="1"><stop stop-color="#a5643a"/><stop offset="1" stop-color="#5e2f22"/></linearGradient>
-<g id="col"><path d="M-9 0h18v-122h-18z" fill="#a8506a"/><path d="M2 0h7v-122H2z" fill="#833a59"/><path d="M-14 0h28v-9h-28zM-13-122h26l5-9h-36z" fill="#833a59"/><path d="M-22-131q-8-14 4-20l6 7H12l6-7q12 6 4 20z" fill="#a8506a"/></g>
-</defs>
-<rect x="-600" y="-600" width="1800" height="1040" fill="#e8705f"/><rect x="-600" width="1800" height="440" fill="url(#sky)"/>
-<circle cx="455" cy="225" r="74" fill="#fff0c4"/>
-<path d="M-600 350Q-300 270-80 330T190 290T420 335T660 285T1200 340V460H-600z" fill="#d9786d"/>
-<g><path d="M-600 236H150v22H-600zM450 236H1200v22H450z" fill="#833a59"/>
-<path d="M-600 236h750v-8l-10-10h-740zM1200 236H450v-8l10-10h740z" fill="#a8506a"/>
-<g id="cols"></g><path d="M-600 409H176v30H-600zM424 409H1200v30H424z" fill="#6c2c50"/></g>
-<path d="M-600 428Q0 408 300 424T1200 420V1100H-600z" fill="#5b2350"/>
-<path d="M-600 470Q100 440 330 468T1200 460V1100H-600z" fill="#431a3f"/>
-<g id="gal">
-<g class="part"><path d="M118 432h196l-12-20H130z" fill="url(#wood)"/><path d="M130 412h172l-4-7H134z" fill="#c98652"/></g>
-<g class="part"><path d="M190 406V92h22v314z" fill="url(#wood)"/><path d="M190 406V92h5v314z" fill="#c98652"/></g>
-<g class="part"><path d="M172 92h226v20H172z" fill="#7d432b"/><path d="M172 92h226v6H172z" fill="#c98652"/></g>
-<g class="part"><path d="M212 168l58-56h18l-76 74z" fill="#5e2f22"/><path d="M366 88h8v70h-8z" fill="#f5dfae"/><path d="M362 100h16M362 107h16" stroke="#cda766" stroke-width="4"/></g>
-<g id="man">
-<g class="part"><path d="M349 180q-2-30 21-30t21 30z" fill="#0c626b"/><circle cx="370" cy="184" r="20" fill="#e7a876"/><path d="M350 186q3 40 20 40t20-40q-8 9-20 9t-20-9z" fill="#4a2a2c"/><path d="M358 181h8M374 181h8" stroke="#4a2a2c" stroke-width="3" stroke-linecap="round"/><path d="M349 173h42v7h-42z" fill="#fff0c4"/></g>
-<g class="part"><path d="M352 220h36l14 108h-64z" fill="#17858d"/><path d="M372 220h16l14 108h-24z" fill="#0c626b"/><path d="M347 262h46l1 9h-48z" fill="#b91f45"/></g>
-<g class="part" fill="none" stroke-linecap="round" stroke-width="13"><path d="M355 229l-17 52M385 229l17 52" stroke="#17858d"/><path d="M338 284l-1 4M402 284l1 4" stroke="#e7a876"/></g>
-<g class="part"><path d="M356 328v44M384 328v44" stroke="#e7a876" stroke-width="11"/><path d="M345 380q3-12 17-10v10zM395 380q-3-12-17-10v10z" fill="#c98652"/></g>
-</g></g>
-<g id="free"><path d="M306 432q8-90 28-126h42q22 36 30 126z" fill="#8d2b7f"/><path d="M355 306h21q22 36 30 126h-38z" fill="#6c1c68"/><path d="M340 306h30l8 126h-46z" fill="#fff6e3"/><path d="M334 314l-42-46M376 314l42-46" stroke="#8d2b7f" stroke-width="17" stroke-linecap="round"/><path d="M288 263l-3-4M422 263l3-4" stroke="#e7a876" stroke-width="14" stroke-linecap="round"/><circle cx="355" cy="278" r="22" fill="#e7a876"/><path d="M333 280q3 42 22 42t22-42q-9 9-22 9t-22-9z" fill="#4a2a2c"/><path d="M343 274q4-5 8 0M359 274q4-5 8 0" stroke="#4a2a2c" stroke-width="3" fill="none"/><path d="M348 292q7 7 14 0" stroke="#fff" stroke-width="3" fill="none"/><path d="M332 268l-4-26 14 11 13-17 13 17 14-11-4 26z" fill="#ffc94d"/></g>
+<div id="draw"><svg viewBox="40 10 230 320" role="img" aria-label="Рисунок виселицы">
+<path pathLength="1" d="M72 318Q68 180 71 28"/>
+<path pathLength="1" d="M66 31Q140 27 208 30"/>
+<path pathLength="1" d="M204 31Q206 55 204 76"/>
+<circle pathLength="1" cx="204" cy="101" r="25"/>
+<path pathLength="1" d="M204 127Q207 170 204 212"/>
+<path pathLength="1" d="M204 212Q192 240 176 270"/>
+<path pathLength="1" d="M204 212Q218 240 233 269"/>
+<path pathLength="1" d="M205 146Q188 165 170 186"/>
+<path pathLength="1" d="M205 146Q221 164 240 184"/>
 </svg></div>
 <section id="play">
-<h1>Виселица Амана</h1>
-<p id="story">Аман поставил виселицу высотой в пятьдесят локтей для Мардохея (Есф. 5:14). Угадайте слово раньше, чем её достроят.</p>
-<div class="row"><select id="cat" aria-label="Тема"></select>
-<select id="mode" aria-label="Сложность"><option value="0">8 ошибок</option><option value="3">5 ошибок, трудно</option></select></div>
+<h1>Виселица</h1>
+<div class="row"><select id="cat" aria-label="Какие слова"></select><button id="own">Загадать другу</button></div>
 <p id="clue"></p>
-<div id="wrap"><div id="word"></div></div>
+<div id="wrap"><div id="word" role="img"></div></div>
 <p id="left" aria-live="polite"></p>
 <div id="keys"></div>
+<form id="say" class="row"><input id="guess" aria-label="Слово целиком" placeholder="Знаю слово целиком" autocomplete="off" maxlength="16"><button class="main">Назвать</button></form>
 <div id="end" hidden><h2 id="endh" tabindex="-1"></h2><p id="fact"></p><p id="src"></p><button class="main" id="next">Следующее слово</button></div>
-<div class="row"><button class="quiet" id="hint">Открыть букву за ошибку</button><button class="quiet" id="skip">Другое слово</button><button class="quiet" id="own">Загадать другу</button></div>
 <p id="stats"></p>
 </section>
 </main>
 <dialog id="dlg" aria-labelledby="dlgh"><form id="form"><h2 id="dlgh">Загадайте слово</h2><p>Впишите слово, пока друг не смотрит, и передайте ему экран.</p>
 <label>Слово, 3–16 русских букв<input id="ownword" autocomplete="off" maxlength="16"></label>
-<label>Подсказка, если нужна<input id="ownclue" autocomplete="off" maxlength="120"></label>
+<label>Туманное объяснение<input id="ownclue" autocomplete="off" maxlength="120"></label>
 <p id="err" role="alert"></p><div class="row"><button class="main">Начать</button><button type="button" id="cancel">Отмена</button></div></form></dialog>
 <script>{
 const $=i=>document.getElementById(i),ABC='АБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ';
-const CATS={people:'Люди',places:'Места',things:'Предметы и образы',finds:'Находки 2025–2026'};
+const CATS={things:'Предметы и образы',names:'Имена и места',finds:'Находки 2025–2026'};
 const S={
  beams:['Тель-Авивский университет, 2026','https://english.tau.ac.il/node/3967'],
  codex:['Университет Глазго, 2026','https://www.gla.ac.uk/news/headline_1263245_en.html'],
@@ -119,113 +92,116 @@ const S={
  tax:['The Times of Israel, 2025','https://www.timesofisrael.com/biblical-tax-notice-1st-ever-assyrian-inscription-found-near-jerusalems-temple-mount/'],
  enoch:['Исследование в PLOS One, 2025','https://pubmed.ncbi.nlm.nih.gov/40465545/'],
  stat:['Отчёт о переводах Библии за 2025 год','https://www.die-bibel.ch/wp-content/uploads/2026/05/EN-Translation-Statistics-Report-2025.pdf']};
-// слово | подсказка | пояснение | место в Библии или ключ источника
+// слово | туманное объяснение | разгадка | место в Библии или ключ источника
 const DATA={
-people:`АВРААМ|Покинул родную землю по слову Бога|Ему было семьдесят пять лет, когда он вышел из Харрана.|Быт. 12:4
-ИОСИФ|Братья продали его за двадцать сребреников|Позже он стал правителем Египта и спас семью от голода.|Быт. 37:28
-МОИСЕЙ|Вывел народ из Египта|Младенцем его нашла в корзинке у реки дочь фараона.|Исх. 2:5–10
-МАФУСАИЛ|Прожил дольше всех, кто назван в Библии|Он прожил 969 лет.|Быт. 5:27
-ГЕДЕОН|Победил с тремя сотнями воинов|Оружием стали трубы, пустые кувшины и светильники внутри них.|Суд. 7:16
-САМСОН|Его сила была связана с волосами|Тайну у него выведала Далида.|Суд. 16:17–19
-ДЕВОРА|Пророчица и судья Израиля|Она судила народ, сидя под пальмой.|Суд. 4:4–5
-ДАВИД|Пастух, ставший царём|Голиафа он сразил камнем из пращи.|1 Цар. 17:49–50
-СОЛОМОН|Попросил у Бога мудрости|Он просил сердце разумное, чтобы судить народ.|3 Цар. 3:9
-ИОНА|Провёл три дня внутри большой рыбы|Он бежал от поручения идти в Ниневию.|Ион. 2:1
-ДАНИИЛ|Остался невредим среди львов|В ров его бросили за молитву вопреки царскому указу.|Дан. 6:16–22
-ЭСФИРЬ|Царица, рискнувшая жизнью ради народа|Входить к царю без приглашения запрещалось под страхом смерти.|Есф. 4:11–16
-МАРДОХЕЙ|Герой, которого вы спасаете в этой игре|Он вышел от царя в большом золотом венце и пурпурной мантии.|Есф. 8:15
-НАВУХОДОНОСОР|Вавилонский царь, видевший сон об истукане|Сон ему истолковал Даниил.|Дан. 2:31–45
-ЗАКХЕЙ|Залез на дерево, чтобы увидеть Иисуса|Он был начальником мытарей в Иерихоне и невысок ростом.|Лк. 19:1–4
-ЛАЗАРЬ|Вышел из гробницы на четвёртый день|Он был братом Марфы и Марии из Вифании.|Ин. 11:39–44`,
-places:`ВИФЛЕЕМ|Город, где родился Иисус|Отсюда же был родом царь Давид.|Мф. 2:1
-ИЕРИХОН|Его стены рухнули после звука труб|На седьмой день город обошли семь раз.|Нав. 6:14–19
-ВАВИЛОН|Город недостроенной башни|Название связано со смешением языков.|Быт. 11:9
-НИНЕВИЯ|Город, раскаявшийся после проповеди Ионы|Пост объявили все, от большого до малого.|Ион. 3:5
-НАЗАРЕТ|Здесь Мария услышала весть от ангела|Это город в Галилее, где вырос Иисус.|Лк. 1:26
-ГОЛГОФА|Название места значит «лобное»|Здесь распяли Иисуса.|Мф. 27:33
-АРАРАТ|Горы, где остановился ковчег|Это случилось в седьмом месяце.|Быт. 8:4
-СИНАЙ|Гора, где были даны заповеди|Моисей пробыл на ней сорок дней и сорок ночей.|Исх. 24:16–18
-ИОРДАН|Река крещения|В ней Иоанн крестил Иисуса.|Мф. 3:13
-ГЕФСИМАНИЯ|Место молитвы в ночь ареста|Ученики не смогли бодрствовать и уснули.|Мф. 26:36–40
-ДАМАСК|На пути в этот город Савл увидел свет|После этого он три дня не видел.|Деян. 9:3–9
-СОДОМ|Город, из которого ушёл Лот|Ангелы вывели Лота с семьёй за руку.|Быт. 19:16`,
-things:`КОВЧЕГ|Корабль длиной в триста локтей|Его построил Ной из дерева гофер.|Быт. 6:14–15
-РАДУГА|Знак завета после потопа|Она названа знамением завета между Богом и землёй.|Быт. 9:13
-ГОЛУБЬ|Принёс Ною масличный лист|До него Ной выпустил ворона.|Быт. 8:7–11
-МАННА|Пища в пустыне|По вкусу она была как лепёшка с мёдом.|Исх. 16:31
-СКРИЖАЛИ|Каменные доски с заповедями|Первые Моисей разбил, увидев золотого тельца.|Исх. 32:19
-САРАНЧА|Восьмая казнь египетская|Её принёс восточный ветер и унёс западный.|Исх. 10:13–19
-ПРАЩА|Оружие пастуха против великана|Давид взял к ней пять гладких камней из ручья.|1 Цар. 17:40
-СМИРНА|Один из трёх даров волхвов|Два других дара: золото и ладан.|Мф. 2:11
-СМОКОВНИЦА|Дерево, чьи листья стали первой одеждой|Из них Адам и Ева сделали опоясания.|Быт. 3:7
-ПСАЛТИРЬ|Книга песен и молитв|В ней 150 псалмов, а в славянской и греческой Библии есть ещё один.|Псалтирь
-ПРИТЧА|Короткий рассказ со скрытым смыслом|Так Иисус рассказал о сеятеле.|Мф. 13:3
-ВИНОГРАД|Гроздь этих ягод несли на шесте двое|Её принесли разведчики из земли Ханаанской.|Чис. 13:24`,
-finds:`СИКОМОРА|Из этого дерева были балки, сгоревшие в Иерусалиме в 586 году до н. э.|О находке обугленных балок объявили в июле 2026 года. Их связывают с вавилонским разрушением города.|beams
-ШТУКАТУРКА|Расплавилась в пожаре и сберегла древние балки|Она накрыла обугленное дерево в Городе Давида и сохранила его на 2600 лет.|beams
-КОДЕКС|Рукописная книга, 42 страницы которой восстановили в 2026 году|Codex H содержит послания Павла. Рукопись VI века разобрали на Афоне в XIII веке.|codex
-ПОСЛАНИЯ|Их список VI века учёные прочли по следам чернил|Среди восстановленных страниц Codex H есть самые ранние известные перечни глав посланий Павла.|codex
-ПЛОТИНА|Сооружение в Иерусалиме, датированное 805–795 годами до н. э.|Возможно, её построил царь Иоас или его сын Амасия. Возраст узнали по растительным остаткам в растворе.|dam
-СИЛОАМ|Иерусалимский пруд, у которого датировали древнюю плотину|У этого пруда прозрел слепорождённый (Ин. 9:7). Плотине около 2800 лет.|dam
-КЛИНОПИСЬ|Письмо на ассирийском черепке, найденном у Храмовой горы|Это первая ассирийская надпись, найденная в Иерусалиме. Обломок размером 2,5 см говорит о просрочке платежа.|tax
-КОЛЕСНИЦА|Чиновник, связанный с ней, упомянут на ассирийском черепке|Надписи около 2700 лет. Возможна связь с восстанием Езекии, но имя царя не сохранилось.|tax
-ЕНОХ|Библейский патриарх, чьё имя получил ИИ для датировки свитков|Модель определяет возраст рукописей Мёртвого моря по почерку. Часть специалистов относится к ней осторожно.|enoch
-ЕККЛЕСИАСТ|Книга, фрагмент которой ИИ отнёс к 300–240 годам до н. э.|Раньше этот кумранский фрагмент датировали 175–125 годами до н. э. Новая оценка ещё обсуждается.|enoch
-СВИТОК|Такие рукописи нашли в пещерах у Мёртвого моря|В 2025 году ИИ оценил возраст 135 рукописей. Многие оказались старше, чем считалось.|enoch
-ПЕРЕВОД|Благодаря ему полная Библия есть на 795 языках|Ещё на 1815 языках есть Новый Завет. Это данные отчёта за 2025 год.|stat`};
+names:`АВРААМ|Он ушёл, не зная точно куда|Покинул родную землю по слову Бога. Ему было семьдесят пять лет, когда он вышел из Харрана.|Быт. 12:4
+ИОСИФ|Сны довели его и до беды, и до славы|Братья продали его за двадцать сребреников. Позже он стал правителем Египта и спас семью от голода.|Быт. 37:28
+МОИСЕЙ|Его спасла вода, и он спас через воду|Вывел народ из Египта. Младенцем его нашла в корзинке у реки дочь фараона.|Исх. 2:5–10
+МАФУСАИЛ|Ему некуда было спешить|Прожил дольше всех, кто назван в Библии. Он прожил 969 лет.|Быт. 5:27
+ГЕДЕОН|Чем меньше у него оставалось людей, тем лучше|Победил с тремя сотнями воинов. Оружием стали трубы, пустые кувшины и светильники внутри них.|Суд. 7:16
+САМСОН|Ему не стоило ходить к парикмахеру|Его сила была связана с волосами. Тайну у него выведала Далида.|Суд. 16:17–19
+ДЕВОРА|К ней шли за решением в тень|Пророчица и судья Израиля. Она судила народ, сидя под пальмой.|Суд. 4:4–5
+ДАВИД|Маленький, а попал точно|Пастух, ставший царём. Голиафа он сразил камнем из пращи.|1 Цар. 17:49–50
+СОЛОМОН|Мог просить что угодно, а попросил невидимое|Попросил у Бога мудрости. Он просил сердце разумное, чтобы судить народ.|3 Цар. 3:9
+ИОНА|Поплыл не туда, а попал куда надо|Провёл три дня внутри большой рыбы. Он бежал от поручения идти в Ниневию.|Ион. 2:1
+ДАНИИЛ|Ночь в опасной компании прошла спокойно|Остался невредим среди львов. В ров его бросили за молитву вопреки царскому указу.|Дан. 6:16–22
+ЭСФИРЬ|Вошла без приглашения, и это многих спасло|Царица, рискнувшая жизнью ради народа. Входить к царю без приглашения запрещалось под страхом смерти.|Есф. 4:11–16
+МАРДОХЕЙ|Враг готовил ему высоту, а он получил почёт|Аман поставил для него виселицу, но всё обернулось иначе. Он вышел от царя в большом золотом венце и пурпурной мантии.|Есф. 8:15
+НАВУХОДОНОСОР|Ему приснилось то, чего никто не мог объяснить|Вавилонский царь, видевший сон об истукане. Сон ему истолковал Даниил.|Дан. 2:31–45
+ЗАКХЕЙ|Чтобы увидеть, ему пришлось стать выше|Залез на дерево, чтобы увидеть Иисуса. Он был начальником мытарей в Иерихоне и невысок ростом.|Лк. 19:1–4
+ЛАЗАРЬ|Его позвали, когда все уже простились|Вышел из гробницы на четвёртый день. Он был братом Марфы и Марии из Вифании.|Ин. 11:39–44
+ВИФЛЕЕМ|Маленькое место, куда вела большая звезда|Город, где родился Иисус. Отсюда же был родом царь Давид.|Мф. 2:1
+ИЕРИХОН|Здесь громкий звук оказался сильнее камня|Его стены рухнули после звука труб. На седьмой день город обошли семь раз.|Нав. 6:14–19
+ВАВИЛОН|Хотели повыше, а перестали понимать друг друга|Город недостроенной башни. Название связано со смешением языков.|Быт. 11:9
+НИНЕВИЯ|Ждали конца, но успели передумать|Город, раскаявшийся после проповеди Ионы. Пост объявили все, от большого до малого.|Ион. 3:5
+НАЗАРЕТ|От него не ждали ничего хорошего|Здесь Мария услышала весть от ангела. Это город в Галилее, где вырос Иисус.|Лк. 1:26
+ГОЛГОФА|Невысокое место, которое помнит весь мир|Название места значит «лобное». Здесь распяли Иисуса.|Мф. 27:33
+АРАРАТ|Необычное место для стоянки корабля|Горы, где остановился ковчег. Это случилось в седьмом месяце.|Быт. 8:4
+СИНАЙ|Наверх он шёл с пустыми руками, а вниз нёс тяжесть|Гора, где были даны заповеди. Моисей пробыл на ней сорок дней и сорок ночей.|Исх. 24:16–18
+ИОРДАН|В него входили одними, а выходили другими|Река крещения. В ней Иоанн крестил Иисуса.|Мф. 3:13
+ГЕФСИМАНИЯ|Один не спал, остальные не смогли|Место молитвы в ночь ареста. Ученики не смогли бодрствовать и уснули.|Мф. 26:36–40
+ДАМАСК|По дороге туда один человек ослеп и прозрел|На пути в этот город Савл увидел свет. После этого он три дня не видел.|Деян. 9:3–9
+СОДОМ|Уходя отсюда, нельзя было оглядываться|Город, из которого ушёл Лот. Ангелы вывели Лота с семьёй за руку.|Быт. 19:16`,
+things:`КОВЧЕГ|Его строили на суше, и соседи вряд ли понимали зачем|Корабль длиной в триста локтей. Его построил Ной из дерева гофер.|Быт. 6:14–15
+РАДУГА|Обещание, которое видно, но нельзя потрогать|Знак завета после потопа. Она названа знамением завета между Богом и землёй.|Быт. 9:13
+ГОЛУБЬ|Вернулся с хорошей новостью во рту|Принёс Ною масличный лист. До него Ной выпустил ворона.|Быт. 8:7–11
+МАННА|Запасать бесполезно, утром будет новая|Пища в пустыне. По вкусу она была как лепёшка с мёдом.|Исх. 16:31
+СКРИЖАЛИ|Тяжёлое чтение, которое однажды разбили|Каменные доски с заповедями. Первые Моисей разбил, увидев золотого тельца.|Исх. 32:19
+САРАНЧА|Прилетела с ветром и оставила пустоту|Восьмая казнь египетская. Её принёс восточный ветер и унёс западный.|Исх. 10:13–19
+ПРАЩА|Простая вещь, которая уравняла большого и малого|Оружие пастуха против великана. Давид взял к ней пять гладких камней из ручья.|1 Цар. 17:40
+СМИРНА|Странный подарок для младенца|Один из трёх даров волхвов. Два других дара: золото и ладан.|Мф. 2:11
+СМОКОВНИЦА|От неё понадобились не плоды, а листья|Дерево, чьи листья стали первой одеждой. Из них Адам и Ева сделали опоясания.|Быт. 3:7
+ПСАЛТИРЬ|Её можно читать, а можно петь|Книга песен и молитв. В ней 150 псалмов, а в славянской и греческой Библии есть ещё один.|Псалтирь
+ПРИТЧА|Говорят об одном, а думать надо о другом|Короткий рассказ со скрытым смыслом. Так Иисус рассказал о сеятеле.|Мф. 13:3
+ВИНОГРАД|Доказательство, которое двое еле донесли|Гроздь этих ягод несли на шесте двое. Её принесли разведчики из земли Ханаанской.|Чис. 13:24`,
+finds:`СИКОМОРА|Она держала крышу, а рассказала о пожаре|Из этого дерева были балки, сгоревшие в Иерусалиме в 586 году до н. э.. О находке обугленных балок объявили в июле 2026 года. Их связывают с вавилонским разрушением города.|beams
+ШТУКАТУРКА|Её не замечают, а она сберегла самое важное|Расплавилась в пожаре и сберегла древние балки. Она накрыла обугленное дерево в Городе Давида и сохранила его на 2600 лет.|beams
+КОДЕКС|Его разобрали на части, а через века собрали снова|Рукописная книга, 42 страницы которой восстановили в 2026 году. Codex H содержит послания Павла. Рукопись VI века разобрали на Афоне в XIII веке.|codex
+ПОСЛАНИЯ|Адресаты давно умерли, а их всё читают|Их список VI века учёные прочли по следам чернил. Среди восстановленных страниц Codex H есть самые ранние известные перечни глав посланий Павла.|codex
+ПЛОТИНА|Она стоит на своём, когда другие бегут|Сооружение в Иерусалиме, датированное 805–795 годами до н. э.. Возможно, её построил царь Иоас или его сын Амасия. Возраст узнали по растительным остаткам в растворе.|dam
+СИЛОАМ|Сюда послали умыться, и всё стало видно|Иерусалимский пруд, у которого датировали древнюю плотину. У этого пруда прозрел слепорождённый (Ин. 9:7). Плотине около 2800 лет.|dam
+КЛИНОПИСЬ|Уголки, которые умеют говорить|Письмо на ассирийском черепке, найденном у Храмовой горы. Это первая ассирийская надпись, найденная в Иерусалиме. Обломок размером 2,5 см говорит о просрочке платежа.|tax
+КОЛЕСНИЦА|Без лошадей от неё мало толку|Чиновник, связанный с ней, упомянут на ассирийском черепке. Надписи около 2700 лет. Возможна связь с восстанием Езекии, но имя царя не сохранилось.|tax
+ЕНОХ|Старое имя, которое дали очень новому уму|Библейский патриарх, чьё имя получил ИИ для датировки свитков. Модель определяет возраст рукописей Мёртвого моря по почерку. Часть специалистов относится к ней осторожно.|enoch
+ЕККЛЕСИАСТ|Он всё испытал и вздохнул|Книга, фрагмент которой ИИ отнёс к 300–240 годам до н. э.. Раньше этот кумранский фрагмент датировали 175–125 годами до н. э. Новая оценка ещё обсуждается.|enoch
+СВИТОК|Чтобы узнать конец, его надо размотать|Такие рукописи нашли в пещерах у Мёртвого моря. В 2025 году ИИ оценил возраст 135 рукописей. Многие оказались старше, чем считалось.|enoch
+ПЕРЕВОД|То же самое, но совсем другими словами|Благодаря ему полная Библия есть на 795 языках. Ещё на 1815 языках есть Новый Завет. Это данные отчёта за 2025 год.|stat`};
 const ALL=Object.entries(DATA).flatMap(([c,t])=>t.split('\n').map(l=>{const [w,q,f,r]=l.split('|');return {w,q,f,r,c}}));
 const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
+const norm=s=>s.trim().toUpperCase().replace(/Ё/g,'Е');
 let st=load('haman-stats',{won:0,lost:0,run:0,best:0}),seen=load('haman-seen',[]),g;
-$('cat').innerHTML='<option value="">Все темы</option>'+Object.entries(CATS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');
-const pref=load('haman-pref',{cat:'',mode:'0'});$('cat').value=pref.cat;$('mode').value=pref.mode;
+$('cat').innerHTML='<option value="">Все библейские слова</option>'+Object.entries(CATS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');
+const pc=load('haman-pref',{}).cat;$('cat').value=CATS[pc]?pc:'';
 $('keys').innerHTML=[...ABC].map(l=>`<button data-l="${l}">${l}</button>`).join('');
-$('cols').innerHTML=[-420,-340,-260,-180,-100,-20,55,130,470,545,620,700,780,860,940,1020].map(x=>`<use href="#col" x="${x}" y="409"/>`).join('');
-const parts=[...document.querySelectorAll('.part')];
-const plural=n=>n===1?'ошибка':n<5?'ошибки':'ошибок';
+const parts=[...document.querySelectorAll('#draw svg>*')],MAX=parts.length;
+const forms=(n,a,b,c)=>n%10===1&&n%100!==11?a:n%10>1&&n%10<5&&(n%100<10||n%100>20)?b:c;
 function start(item){
  if(!item){
   const pool=ALL.filter(x=>!$('cat').value||x.c===$('cat').value);
   let fresh=pool.filter(x=>!seen.includes(x.w));
   if(!fresh.length){seen=seen.filter(w=>!pool.some(x=>x.w===w));fresh=pool.filter(x=>x.w!==g?.item.w)}
   item=fresh[Math.random()*fresh.length|0];seen.push(item.w);save('haman-seen',seen)}
- g={item,tried:[],bad:+$('mode').value,over:''};draw()}
+ g={v:2,item,tried:[],words:[],bad:0,over:''};$('guess').value='';draw()}
 function draw(){
- const {item,tried,bad,over}=g,W=[...item.w];
- $('scene').className=over==='won'?'won':'';
- parts.forEach((p,i)=>p.classList.toggle('on',i<bad));
- $('clue').textContent=(item.c?CATS[item.c]+'. ':'')+item.q;
- $('word').style.gridTemplateColumns=`repeat(${W.length},minmax(0,50px))`;
- $('word').replaceChildren(...W.map(l=>{const s=document.createElement('span'),o=tried.includes(l);s.textContent=o||over?l:'';s.className=o?'open':over?'missed':'';return s}));
- $('word').setAttribute('role','img');$('word').setAttribute('aria-label',W.map(l=>tried.includes(l)||over?l:'пусто').join(' '));
- const n=8-bad;$('left').textContent=over?'':n===1?'Последняя попытка: ещё одна ошибка, и Аман победит':`В запасе ${n} ${plural(n)}`;
+ const {item,tried,words,bad,over}=g,W=[...item.w],n=MAX-bad;
+ parts.forEach((p,i)=>p.setAttribute('class',i<bad?i===bad-1&&!over?'on new':'on':''));
+ $('clue').textContent='«'+item.q+'»';
+ $('word').style.gridTemplateColumns=`repeat(${W.length},minmax(0,54px))`;
+ $('word').replaceChildren(...W.map(l=>{const s=document.createElement('span'),o=tried.includes(l);s.textContent=o||over?l:'';s.className=!o&&over==='lost'?'missed':'';return s}));
+ $('word').setAttribute('aria-label',W.map(l=>tried.includes(l)||over?l:'пусто').join(' '));
+ $('left').textContent=`${W.length} ${forms(W.length,'буква','буквы','букв')}. `+(n===1?'Осталась последняя палочка!':`До проигрыша ${n} ${forms(n,'палочка','палочки','палочек')}.`)+(words.length?` Не подошло: ${words.join(', ')}.`:'');
  for(const b of $('keys').children){const l=b.dataset.l,t=tried.includes(l);b.disabled=t;b.className=t?(W.includes(l)?'hit':'miss'):''}
- $('keys').hidden=$('left').hidden=$('hint').hidden=$('skip').hidden=!!over;$('hint').disabled=bad>=7;$('end').hidden=!over;
+ $('keys').hidden=$('left').hidden=$('say').hidden=!!over;$('end').hidden=!over;$('end').className=over;
  if(over){
-  $('endh').textContent=over==='won'?'Мардохей спасён!':'Аман успел достроить виселицу';
+  const m=tried.length+words.length+(g.whole?1:0);
+  $('endh').textContent=over==='won'?`Угадано за ${m} ${forms(m,'ход','хода','ходов')}!`:'Человечек дорисован, вы проиграли';
   $('fact').textContent=item.f||`Загаданное слово: ${item.w}.`;
   const s=S[item.r];$('src').textContent=s?'Источник: ':item.r||'';$('src').hidden=!item.r;
   if(s){const a=document.createElement('a');a.href=s[1];a.textContent=s[0];a.target='_blank';a.rel='noopener';$('src').append(a)}}
- $('stats').textContent=`Спасён: ${st.won}. Проиграно: ${st.lost}. Побед подряд: ${st.run}, рекорд: ${st.best}.`}
+ $('stats').textContent=`Угадано: ${st.won}. Проиграно: ${st.lost}. Подряд: ${st.run}, рекорд: ${st.best}.`}
 function check(){
- if(g.bad>=8)g.over='lost';else if([...g.item.w].every(l=>g.tried.includes(l)))g.over='won';
+ if(g.bad>=MAX)g.over='lost';else if(g.whole||[...g.item.w].every(l=>g.tried.includes(l)))g.over='won';
  if(g.over&&g.item.c){if(g.over==='won'){st.won++;st.best=Math.max(st.best,++st.run)}else{st.lost++;st.run=0}save('haman-stats',st)}
  draw();if(g.over)$('endh').focus({preventScroll:true})}
 function guess(l){if(g.over||g.tried.includes(l))return;g.tried.push(l);if(!g.item.w.includes(l))g.bad++;check()}
 $('keys').onclick=e=>{const l=e.target.dataset.l;if(l)guess(l)};
-$('hint').onclick=()=>{if(g.over||g.bad>=7)return;const c=[...new Set(g.item.w)].filter(l=>!g.tried.includes(l));g.bad++;g.tried.push(c[Math.random()*c.length|0]);check()};
-$('next').onclick=$('skip').onclick=()=>start();
-$('cat').onchange=$('mode').onchange=()=>{save('haman-pref',{cat:$('cat').value,mode:$('mode').value});start()};
+$('say').onsubmit=e=>{e.preventDefault();const w=norm($('guess').value);if(!w||g.over)return;
+ $('guess').value='';if(w.length===1){if(ABC.includes(w))guess(w);return}
+ if(g.words.includes(w))return;
+ if(w===g.item.w)g.whole=true;else{g.words.push(w);g.bad++}check()};
+$('next').onclick=()=>start();
+$('cat').onchange=()=>{save('haman-pref',{cat:$('cat').value});start()};
 $('own').onclick=()=>{$('form').reset();$('err').textContent='';$('dlg').showModal()};
 $('cancel').onclick=()=>$('dlg').close();
-$('form').onsubmit=e=>{e.preventDefault();const w=$('ownword').value.trim().toUpperCase().replace(/Ё/g,'Е');
+$('form').onsubmit=e=>{e.preventDefault();const w=norm($('ownword').value);
  if(!/^[А-Я]{3,16}$/.test(w)){$('err').textContent='Нужно одно слово из 3–16 русских букв, без пробелов.';return}
- const q=$('ownclue').value.trim()||'Слово загадал ваш друг';$('dlg').close();$('form').reset();start({w,q})};
+ const q=$('ownclue').value.trim()||'Догадайся сам';$('dlg').close();$('form').reset();start({w,q})};
 // Буквы работают и в английской раскладке: по положению клавиши
 const POS={KeyQ:'Й',KeyW:'Ц',KeyE:'У',KeyR:'К',KeyT:'Е',KeyY:'Н',KeyU:'Г',KeyI:'Ш',KeyO:'Щ',KeyP:'З',BracketLeft:'Х',BracketRight:'Ъ',KeyA:'Ф',KeyS:'Ы',KeyD:'В',KeyF:'А',KeyG:'П',KeyH:'Р',KeyJ:'О',KeyK:'Л',KeyL:'Д',Semicolon:'Ж',Quote:'Э',KeyZ:'Я',KeyX:'Ч',KeyC:'С',KeyV:'М',KeyB:'И',KeyN:'Т',KeyM:'Ь',Comma:'Б',Period:'Ю'};
-addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey||e.repeat||$('dlg').open||e.target.tagName==='SELECT')return;
- const k=e.key.toUpperCase().replace('Ё','Е'),l=k.length===1&&ABC.includes(k)?k:POS[e.code];
- if(l)guess(l);else if(e.key==='Enter'&&g.over&&e.target.tagName!=='BUTTON'&&e.target.tagName!=='A'){e.preventDefault();start()}});
-const hot=window.claude?.hot,boot=d=>{if(d?.g?.item){g=d.g;draw()}else start()};
+addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey||e.repeat||$('dlg').open||/SELECT|INPUT/.test(e.target.tagName))return;
+ const k=norm(e.key),l=k.length===1&&ABC.includes(k)?k:POS[e.code];
+ if(l)guess(l);else if(e.key==='Enter'&&g.over&&!/BUTTON|A/.test(e.target.tagName)){e.preventDefault();start()}});
+const hot=window.claude?.hot,boot=d=>{if(d?.g?.v===2){g=d.g;draw()}else start()};
 hot?.snapshot?.(()=>({g}));
 hot?.ready?hot.ready(boot):boot(hot?.data);
 }</script></body></html>
