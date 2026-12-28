@@ -244,8 +244,8 @@ export class DesyatkaApp {
         button(t.daily, () => this.showDaily(), today in this.daily ? t.dailyDone : formatDay(today, t.locale)),
         button(t.play, () => this.showTiers(), this.free.last === null ? '' : t.tiers[this.free.last]),
         h('div', { class: 'menu-row' }, button(t.album, () => this.showAlbum(), '', 'quiet'), button(t.medals, () => this.showMedals(), '', 'quiet')),
+        h('button', { class: 'button shelf-button', onclick: () => this.showLibrary() }, libraryIcons(this.shelf), t.library),
         h('div', { class: 'menu-row' }, button(t.settings, () => this.openSettings(), '', 'quiet'), button(t.help, () => this.openHelp(), '', 'quiet')),
-        h('button', { class: 'button quiet shelf-button', onclick: () => this.showLibrary() }, t.library, libraryIcons(this.shelf)),
       ),
     );
     this.show('home', h('main', { class: 'screen home' }, cover));

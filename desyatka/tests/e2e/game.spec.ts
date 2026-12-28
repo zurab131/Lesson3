@@ -632,12 +632,12 @@ test('на английских экранах нет русского', async (
   }
 });
 
-test('QA-04: порядок меню, полка R01 после основных пунктов', async ({ page }) => {
+test('QA-04: порядок меню, «Наши игры» после кнопок игры, выше настроек', async ({ page }) => {
   await open(page, 5);
   await play(page, [firstPair(5)]);
   await button(page, 'Назад').tap();
-  const names = await page.locator('.menu .button').evaluateAll((l) => l.map((e) => e.firstChild!.textContent));
-  expect(names).toEqual(['Продолжить', 'Путешествие', 'Задача дня', 'Играть', 'Альбом', 'Медали', 'Настройки', 'Как играть', 'Наши игры']);
+  const names = await page.locator('.menu .button').evaluateAll((l) => l.map((e) => [...e.childNodes].find((n) => n.nodeType === 3)!.textContent));
+  expect(names).toEqual(['Продолжить', 'Путешествие', 'Задача дня', 'Играть', 'Альбом', 'Медали', 'Наши игры', 'Настройки', 'Как играть']);
 });
 
 const NOW = new Date('2026-12-28T10:00:00Z');

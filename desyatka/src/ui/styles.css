@@ -625,8 +625,6 @@ h2:focus-visible { outline: none; }
 .library { --lib-ink: var(--ink); --lib-card: var(--panel); --lib-line: var(--edge); --lib-accent: var(--accent); }
 .library-logo { width: 176px; margin: 2px auto 10px; }
 .library-logo svg { display: block; width: 100%; }
-.shelf-button { display: flex; align-items: center; justify-content: center; }
-.shelf-button .library-mini { margin-left: 10px; }
 
 /* Окна */
 .sheet {
