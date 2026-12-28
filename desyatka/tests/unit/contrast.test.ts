@@ -33,6 +33,10 @@ it.each(Object.entries(themes))('оформление %s: цифры и текс
     ...['cell-bg', 'mate'].map((back): [string, string] => ['digit', back]),
     ...['wall', 'panel', 'cell-bg'].map((back): [string, string] => ['ink', back]),
     ...['wall', 'panel'].map((back): [string, string] => ['quiet', back]),
+    ['quiet', 'cell-bg'],
+    ['panel', 'ink'],
+    ['ink', 'sheet'],
+    ['accent', 'cell-bg'],
     ['accent', 'wall'],
     ['accent', 'panel'],
     ['on-primary', 'primary'],
@@ -53,6 +57,7 @@ it('тексты двух языков совпадают по составу, �
   const marks = (text: string) => text.split('%').length;
   for (const key of ['whyEqual', 'whyTen', 'added'] as const) expect(marks(en[key])).toBe(marks(ru[key]));
   for (const t of [ru, en]) {
+    expect(t.pictureNote.split('%')).toHaveLength(3);
     expect(t.chapters).toHaveLength(CHAPTERS.length);
     expect([t.tiers.length, t.tierHints.length]).toEqual([TIER_COUNT, TIER_COUNT]);
   }

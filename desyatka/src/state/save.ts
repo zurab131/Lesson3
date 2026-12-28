@@ -1,5 +1,6 @@
 import { replay, type Game, type Move } from '../engine/game';
-import { LEVEL_COUNT, modeGame, TIER_COUNT, type Mode } from '../levels';
+import { FIRST_DAILY, LEVEL_COUNT, modeGame, TIER_COUNT, type Mode } from '../levels';
+import { isDay } from '../levels/days';
 import { FREE_HINTS, IDLE_LIMIT_MS } from './session';
 
 export const SAVE_VERSION = 1;
@@ -36,7 +37,8 @@ export function parseGame(text: string): SavedGame | null {
 const isCount = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
 
 function parseMode(raw: unknown): Mode | null {
-  const { kind, tier, index } = (raw ?? {}) as Record<string, unknown>;
+  const { kind, tier, index, day } = (raw ?? {}) as Record<string, unknown>;
+  if (kind === 'daily') return isDay(day) && day >= FIRST_DAILY ? { kind, day } : null;
   if (!isCount(index)) return null;
   if (kind === 'level') return index < LEVEL_COUNT ? { kind, index } : null;
   if (kind === 'free') return isCount(tier) && tier < TIER_COUNT ? { kind, tier, index } : null;

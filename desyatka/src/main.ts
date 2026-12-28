@@ -32,6 +32,7 @@ void new DesyatkaApp(document.getElementById('app')!, {
   feedback: new DeviceFeedback(),
   lifecycle: deviceLifecycle,
   clock: () => performance.now(),
+  now: () => new Date(),
   createId: randomId,
   setBars,
 }).start();

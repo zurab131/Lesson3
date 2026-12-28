@@ -1,4 +1,4 @@
-import { LEVEL_COUNT } from '../levels';
+import { LEVEL_COUNT, PICTURE_SIZE } from '../levels';
 
 export interface LevelResult {
   bestMs: number;
@@ -16,6 +16,11 @@ export const starCount = (progress: Progress): number =>
 
 export const isUnlocked = (progress: Progress, index: number): boolean =>
   index in progress || index < doneCount(progress) + OPEN_AHEAD;
+
+/** Какие части картины уже открыты: по одной за уровень. */
+export const pictureParts = (progress: Progress, picture: number): boolean[] =>
+  Array.from({ length: PICTURE_SIZE }, (_, i) => picture * PICTURE_SIZE + i in progress);
+export const isPictureDone = (progress: Progress, picture: number): boolean => pictureParts(progress, picture).every(Boolean);
 
 /** Первый непройденный уровень или null, если путешествие закончено. */
 export function nextLevel(progress: Progress): number | null {

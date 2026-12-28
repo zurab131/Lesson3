@@ -146,7 +146,7 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
   });
 }
 
-for (const level of [0, 3, 19]) {
+for (const level of [0, 3, 32]) {
   test(`уровень ${level + 1} проходится касаниями: звезда, прогресс, следующий открыт`, async ({ page }) => {
     await open(page, level);
     await play(page, levelSolution(level));
@@ -163,8 +163,10 @@ for (const level of [0, 3, 19]) {
 test('последний уровень не ведёт в пустоту', async ({ page }) => {
   await open(page, LEVEL_COUNT - 1, { reduceMotion: true });
   await play(page, levelSolution(LEVEL_COUNT - 1));
-  await expect(page.getByRole('heading', { name: 'Все уровни пройдены!' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Картина собрана!' })).toBeVisible();
   await page.waitForTimeout(450);
+  await button(page, 'Закрыть').tap();
+  await expect(page.getByRole('heading', { name: 'Все уровни пройдены!' })).toBeVisible();
   await page.locator('.result .primary').tap();
   await expect(page.locator('.level.done')).toHaveCount(LEVEL_COUNT);
 });
@@ -614,7 +616,7 @@ test('на английских экранах нет русского', async (
   await button(page, 'How to play').tap();
   await clean();
   await button(page, 'Close').tap();
-  for (const name of [/^Play/, /^Journey/, /^GRIDMORO/]) {
+  for (const name of [/^Play/, /^Journey/, /^Daily/, /^Album/, /^Medals/, /^GRIDMORO/]) {
     await page.locator('.menu .button', { hasText: name }).tap();
     await clean();
     await button(page, 'Back').tap();
@@ -626,7 +628,182 @@ test('QA-04: порядок меню, полка R01 после основных
   await play(page, [firstPair(5)]);
   await button(page, 'Назад').tap();
   const names = await page.locator('.menu .button').evaluateAll((l) => l.map((e) => e.firstChild!.textContent));
-  expect(names).toEqual(['Продолжить', 'Путешествие', 'Играть', 'Настройки', 'Как играть', 'Библиотека GRIDMORO']);
+  expect(names).toEqual(['Продолжить', 'Путешествие', 'Задача дня', 'Играть', 'Альбом', 'Медали', 'Настройки', 'Как играть', 'Библиотека GRIDMORO']);
+});
+
+const NOW = new Date('2026-12-28T10:00:00Z');
+const menu = (page: Page, name: RegExp) => page.locator('.menu .button', { hasText: name });
+
+test('карта: сто точек, открыты три вперёд, дорога стоит на следующем уровне', async ({ page }) => {
+  await page.goto('/');
+  await put(page, { progress: passed(47) });
+  await page.reload();
+  await menu(page, /^Путешествие/).tap();
+  await expect(page.locator('.level')).toHaveCount(LEVEL_COUNT);
+  await expect(page.locator('.level:not([disabled])')).toHaveCount(50);
+  await expect(page.locator('.chapter-name')).toHaveCount(8);
+  await expect(page.locator('.find')).toHaveCount(20);
+  await expect(page.locator('.find.complete')).toHaveCount(9);
+  await expect(page.locator('.level.next')).toHaveText('48');
+  await expect(page.locator('.level.next')).toBeInViewport();
+  // Точки не налезают ни друг на друга, ни на картины, ни на заголовки.
+  const clashes = await page.evaluate(() => {
+    const boxes = [...document.querySelectorAll('.level, .find, .chapter-name')].map((e) => ({ name: e.textContent, r: e.getBoundingClientRect() }));
+    const found: string[] = [];
+    boxes.forEach((a, i) => {
+      for (const b of boxes.slice(i + 1)) {
+        if (a.r.left < b.r.right && b.r.left < a.r.right && a.r.top < b.r.bottom && b.r.top < a.r.bottom) found.push(`${a.name} и ${b.name}`);
+      }
+    });
+    return found;
+  });
+  expect(clashes).toEqual([]);
+  await page.locator('.find.complete').last().tap();
+  await expect(page.getByRole('dialog')).toContainText('Лото');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.map')).toBeVisible();
+});
+
+test('пятый уровень собирает картину: она показана один раз, касание сразу не закрывает', async ({ page }) => {
+  await open(page, 4, { reduceMotion: true });
+  await play(page, levelSolution(4));
+  const found = page.getByRole('dialog', { name: 'Картина собрана!' });
+  await expect(found).toBeVisible();
+  await expect(found).toContainText('Бумажный кораблик');
+  await page.waitForTimeout(450);
+  await button(page, 'Закрыть').tap();
+  await expect(page.locator('.result')).toBeVisible();
+  await page.locator('.result .primary').tap();
+  await expect(caption(page)).toHaveText('Уровень 6');
+  await button(page, 'Назад').tap();
+  await menu(page, /^Альбом/).tap();
+  await expect(page.locator('.photo.complete')).toHaveCount(1);
+  await expect(page.locator('.tally')).toHaveText('1/20');
+  // Пройти уровень ещё раз — картина второй раз не «находится».
+  await button(page, 'Назад').tap();
+  await enter(page, 4);
+  await play(page, levelSolution(4));
+  await expect(page.locator('.result')).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('после уровня сказано, сколько частей картины открыто', async ({ page }) => {
+  await open(page, 1, { reduceMotion: true });
+  await play(page, levelSolution(1));
+  await expect(caption(page)).toHaveText('Картина: 2 из 5');
+});
+
+test('задача дня: решается, отмечена в календаре, прошлые дни открыты, будущие нет', async ({ page }) => {
+  await page.clock.setFixedTime(NOW);
+  await page.goto('/');
+  await put(page, { settings: { reduceMotion: true } });
+  await page.reload();
+  await expect(menu(page, /^Задача дня/)).toContainText('28 декабря');
+  await menu(page, /^Задача дня/).tap();
+  await expect(page.locator('.date')).toHaveCount(31);
+  await expect(page.locator('.date:not([disabled])')).toHaveCount(28);
+  await expect(page.locator('.date.today')).toHaveText('28');
+  await page.locator('.play').tap();
+  await expect(caption(page)).toHaveText('Задача дня, 28 декабря');
+  await play(page, freeSolution(2, (27 * 37 + 11) % 100));
+  await expect(page.getByRole('heading', { name: 'Задача дня решена!' })).toBeVisible();
+  expect(await saved(page, 'daily')).toEqual({ '2026-12-28': { bestMs: expect.any(Number), clean: true } });
+  expect(await saved(page, 'awards')).toMatchObject({ wins: 1, days: 1, lastDay: '2026-12-28' });
+  await page.waitForTimeout(450);
+  await page.locator('.result .primary').tap();
+  await expect(page.locator('.date.done')).toHaveCount(1);
+  await page.locator('.date').nth(4).tap();
+  await expect(caption(page)).toHaveText('Задача дня, 5 декабря');
+  await play(page, freeSolution(2, (4 * 37 + 11) % 100).slice(0, 1));
+  await button(page, 'Назад').tap();
+  await expect(button(page, 'Продолжить Задача дня, 5 декабря')).toBeVisible();
+  await expect(menu(page, /^Задача дня/)).toContainText('решена');
+  await page.reload();
+  await button(page, 'Продолжить Задача дня, 5 декабря').tap();
+  await expect(page.locator('.cell.gone')).toHaveCount(2);
+});
+
+test('медали: обновление засчитывает прежние победы, новая медаль названа в итоге и остаётся после сброса статистики', async ({ page }) => {
+  await page.goto('/');
+  const tier = (solved: number) => ({ next: solved, solved, lost: 1, bestMs: solved ? 170_000 : null, bestScore: 90 });
+  await put(page, { progress: passed(3), free: { last: 0, tiers: [tier(6), tier(0), tier(0), tier(0), tier(0)] }, settings: { reduceMotion: true } });
+  await page.evaluate(() => localStorage.removeItem('CapacitorStorage.awards'));
+  await page.reload();
+  await expect(menu(page, /^Медали/)).toBeVisible();
+  expect(await saved(page, 'awards')).toMatchObject({ wins: 9, best: { tier0: 170_000 }, tiers: { tier0: 1 } });
+  await choose(page, 0);
+  await play(page, freeSolution(0, 6));
+  await expect(caption(page)).toContainText('Медаль!');
+  await page.waitForTimeout(450);
+  await button(page, 'Назад').tap();
+  await menu(page, /^Медали/).tap();
+  await expect(page.locator('.medal')).toHaveCount(12);
+  await expect(page.locator('.medal.grade-1', { hasText: 'Победы' }).first()).toContainText('бронза');
+  const tally = await page.locator('.tally').textContent();
+  await button(page, 'Статистика').tap();
+  const stats = page.getByRole('dialog');
+  await expect(stats).toContainText('Начинающий');
+  await expect(stats.locator('.option').first()).toHaveText('Партии8');
+  await button(page, 'Сбросить статистику').tap();
+  await button(page, 'Сбросить').tap();
+  await expect(stats).toContainText('Здесь появятся ваши партии');
+  await button(page, 'Закрыть').tap();
+  await expect(page.locator('.tally')).toHaveText(tally!);
+  expect((await saved(page, 'free')).tiers[0]).toMatchObject({ next: 7, solved: 0, streak: 0 });
+  expect(await saved(page, 'progress')).toEqual(passed(3));
+});
+
+test('три дня подряд: счёт дней виден в меню', async ({ page }) => {
+  await page.clock.setFixedTime(NOW);
+  await page.goto('/');
+  await put(page, { awards: { wins: 4, days: 3, bestDays: 3, lastDay: '2026-12-27' } });
+  await page.reload();
+  await expect(page.locator('.hero .days')).toHaveText('Дней подряд: 3');
+});
+
+test('музыка: звучит в партии, молчит на паузе, в меню, в фоне и когда выключена', async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as never as { sounds: number; contexts: AudioContext[] };
+    w.sounds = 0;
+    w.contexts = [];
+    const Real = window.AudioContext;
+    window.AudioContext = class extends Real {
+      constructor() {
+        super();
+        w.contexts.push(this);
+      }
+      override createOscillator() {
+        w.sounds++;
+        return super.createOscillator();
+      }
+    };
+  });
+  /** Сколько нот поставлено в очередь за полтора такта. */
+  const heard = async () => {
+    const count = () => page.evaluate(() => (window as never as { sounds: number }).sounds);
+    await page.waitForTimeout(300);
+    const before = await count();
+    await page.waitForTimeout(6000);
+    return (await count()) - before;
+  };
+  test.setTimeout(90_000);
+  await open(page, 25);
+  await play(page, [firstPair(25)]);
+  expect(await heard()).toBeGreaterThan(3);
+  await button(page, 'Пауза').tap();
+  expect(await heard()).toBe(0);
+  await button(page, 'Настройки').tap();
+  await page.locator('[name="music"]').selectOption('snowfall');
+  expect(await heard()).toBeGreaterThan(3);
+  await page.locator('[name="music"]').selectOption('off');
+  expect(await heard()).toBe(0);
+  expect((await saved(page, 'settings')).music).toBe('off');
+  await page.locator('[name="music"]').selectOption('homeward');
+  await button(page, 'Закрыть').tap();
+  await button(page, 'Продолжить').tap();
+  await hide(page, 'hidden');
+  await expect.poll(() => page.evaluate(() => (window as never as { contexts: AudioContext[] }).contexts.map((c) => c.state).join())).not.toContain('running');
+  expect(await heard()).toBe(0);
 });
 
 test('R01: на полке четыре игры, эта отмечена, кнопок магазина нет, партия цела', async ({ page }) => {
@@ -789,7 +966,7 @@ for (const [width, height] of SIZES) {
         await fits(page, true);
         await button(page, 'Закрыть').tap();
       }
-      for (const name of [/^Играть/, /^Путешествие/, /^Библиотека/]) {
+      for (const name of [/^Играть/, /^Путешествие/, /^Задача/, /^Альбом/, /^Медали/, /^Библиотека/]) {
         await page.locator('.menu .button', { hasText: name }).tap();
         await page.waitForTimeout(100);
         await fits(page, true);

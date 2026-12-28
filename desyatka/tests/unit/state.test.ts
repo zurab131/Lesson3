@@ -337,18 +337,18 @@ describe('прогресс', () => {
     expect(progress[0]).toEqual({ bestMs: 4000, clean: true });
     expect(nextLevel(progress)).toBe(1);
     expect(starCount(progress)).toBe(1);
-    expect(parseProgress({ 0: { bestMs: 1, clean: true }, 1: { bestMs: -1 }, 99: { bestMs: 1 } })).toEqual({ 0: { bestMs: 1, clean: true } });
+    expect(parseProgress({ 0: { bestMs: 1, clean: true }, 1: { bestMs: -1 }, 100: { bestMs: 1 } })).toEqual({ 0: { bestMs: 1, clean: true } });
   });
 });
 
 it('успехи по трудностям: повтор не считается дважды, рекорды честные, порча не ломает', () => {
   let free = parseFree(null);
   free = recordWin(free, 2, 0, 9000, false, 500);
-  expect(free.tiers[2]).toEqual({ next: 1, solved: 1, lost: 0, bestMs: null, bestScore: 500 });
+  expect(free.tiers[2]).toEqual({ next: 1, solved: 1, lost: 0, streak: 1, bestMs: null, bestScore: 500 });
   expect(recordWin(free, 2, 0, 5, true, 400)).toEqual(free);
   expect(recordWin(free, 2, 0, 5, true, 600).tiers[2]).toMatchObject({ solved: 1, bestMs: null, bestScore: 600 });
   free = recordWin(recordWin(free, 2, 1, 7000, true, 300), 2, 2, 8000, true, 300);
-  expect(free.tiers[2]).toEqual({ next: 3, solved: 3, lost: 0, bestMs: 7000, bestScore: 500 });
+  expect(free.tiers[2]).toEqual({ next: 3, solved: 3, lost: 0, streak: 3, bestMs: 7000, bestScore: 500 });
   free = skipFree(free, 2, 3);
   expect(free.tiers[2]).toMatchObject({ next: 4, solved: 3 });
   expect(skipFree(free, 2, 1)).toEqual(free);
@@ -361,7 +361,7 @@ it('успехи по трудностям: повтор не считается
 
 it('партия с нулём очков законченной считается, рекордом нет', () => {
   const free = recordLoss(parseFree(null), 0, 0);
-  expect(free.tiers[0]).toEqual({ next: 0, solved: 0, lost: 1, bestMs: null, bestScore: null });
+  expect(free.tiers[0]).toEqual({ next: 0, solved: 0, lost: 1, streak: 0, bestMs: null, bestScore: null });
   expect(recordLoss(free, 0, 70).tiers[0]).toMatchObject({ next: 0, lost: 2, bestScore: 70 });
 });
 

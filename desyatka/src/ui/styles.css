@@ -286,6 +286,7 @@ h2:focus-visible { outline: none; }
 .cover > :not(.backdrop) { position: relative; z-index: 1; }
 .hero { text-align: center; }
 .hero h1 { font-size: min(2.875rem, 13vw); line-height: 1.05; letter-spacing: -0.02em; }
+.hero .days { font-size: 1.0625rem; color: var(--accent); }
 .hero p { margin-top: 4px; font-size: 1.1875rem; font-weight: 600; color: var(--quiet); }
 .land { flex: 1 0 236px; max-height: 300px; width: 100%; }
 .cover .menu { max-width: 400px; margin-top: 18px; }
@@ -523,17 +524,52 @@ h2:focus-visible { outline: none; }
 .tally { min-width: 54px; font-size: 1.0625rem; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
 .scroll { flex: 1 1 0; min-height: 0; overflow-x: hidden; overflow-y: auto; padding: 6px 6px calc(24px + env(safe-area-inset-bottom, 0px)); }
 .scroll > * { max-width: 420px; margin-left: auto; margin-right: auto; }
-.chapter { margin-bottom: 18px; padding: 14px 12px 18px; border-radius: 18px; background: var(--panel); box-shadow: 0 0 0 1px var(--edge); }
-.chapter h2 { margin-bottom: 12px; font-size: min(1.0625rem, 5.6vw); line-height: 1.25; text-align: center; }
-.levels-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-gap: 12px 8px; justify-items: center; }
-.level {
+/* Дорога по тетрадному листу */
+.page.levels { padding-left: 0; padding-right: 0; }
+.levels .bar { padding-left: 8px; padding-right: 8px; }
+.levels .scroll { padding: 0; }
+.levels .scroll > .map {
   position: relative;
+  max-width: none;
+  overflow: hidden;
+  background-color: var(--sheet);
+  background-image: linear-gradient(to right, var(--thin) 1px, transparent 1px), linear-gradient(to bottom, var(--thin) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+[data-theme='contrast'] .levels .scroll > .map { background: #ffffff; }
+.map > * { position: absolute; }
+.road { top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
+.road path { fill: none; stroke-linecap: round; stroke-width: 5; }
+.road .ahead { stroke: var(--line); stroke-width: 4; stroke-dasharray: 1 11; }
+.road .walked { stroke: var(--pencil); }
+.doodle { width: 54px; height: 45px; pointer-events: none; }
+.doodle path { stroke-linejoin: round; stroke-linecap: round; }
+.doodle .line { fill: none; stroke: var(--sketch); stroke-width: 2; opacity: 0.7; }
+.doodle .tint { fill: var(--tint); opacity: 0.6; }
+.map .chapter-name {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 54px;
-  height: 54px;
-  max-width: 100%;
+  height: 46px;
+  padding: 0 12px;
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: 0 0 0 1px var(--edge);
+  font-size: min(1.0625rem, 5.4vw);
+  line-height: 1.15;
+  text-align: center;
+}
+.find { padding: 6px; border-radius: 10px; background: var(--panel); box-shadow: 0 0 0 1px var(--edge), 0 4px 10px var(--shadow); color: var(--ink); }
+.find .picture { border-radius: 5px; }
+.found { position: absolute; right: 10px; bottom: 10px; padding: 1px 9px; border-radius: 99px; background: var(--ink); color: var(--panel); font-size: 1rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.find.complete .found { display: none; }
+[data-theme='contrast'] .find { box-shadow: 0 0 0 2px #000000; }
+.level {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
   border-radius: 50%;
   background: var(--cell-bg);
   box-shadow: inset 0 0 0 2px var(--line);
@@ -541,12 +577,62 @@ h2:focus-visible { outline: none; }
   font-weight: 600;
 }
 .level .icon { position: absolute; top: -5px; right: -4px; width: 24px; height: 24px; padding: 4px; border-radius: 50%; background: var(--ink); color: var(--wall); }
-.level .icon-lock { background: transparent; color: var(--on-locked); }
 .level.done { background: var(--amber); color: var(--on-amber); box-shadow: inset 0 0 0 2px var(--amber-deep); }
 .level.next { background: var(--primary); color: var(--on-primary); box-shadow: 0 0 0 4px var(--amber); }
 .level.locked { background: var(--locked); color: var(--on-locked); box-shadow: none; }
-@media (max-width: 379px) { .levels-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .level:active:not(.locked) { transform: translateY(2px); }
+
+/* Альбом */
+.picture, .medal-art { display: block; image-rendering: pixelated; }
+.picture { width: 100%; background: var(--locked); }
+.pages { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(8.5rem, 100%), 1fr)); grid-gap: 12px; }
+.photo {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 8px 8px 12px;
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: 0 0 0 1px var(--edge);
+  color: var(--quiet);
+  font-size: 1.0625rem;
+  line-height: 1.25;
+  text-align: center;
+}
+.photo .frame { width: 100%; margin-bottom: 9px; border-radius: 5px; overflow: hidden; }
+.photo.complete { color: var(--ink); box-shadow: 0 0 0 1px var(--edge), 0 5px 12px var(--shadow); }
+.photo.large { margin-bottom: 18px; padding: 10px 10px 16px; background: var(--cell-bg); }
+.photo.large strong { display: block; margin-bottom: 6px; font-family: var(--display); font-size: min(1.125rem, 5.6vw); font-weight: 600; }
+
+/* Медали */
+.medal-list { list-style: none; margin-bottom: 14px; }
+.medal { display: flex; align-items: center; margin-bottom: 10px; padding: 12px 14px; border-radius: var(--radius); background: var(--panel); box-shadow: 0 0 0 1px var(--edge); }
+.medal-art { flex: none; width: 63px; margin-right: 14px; }
+.medal > div { flex: 1 1 0; min-width: 0; }
+.medal strong { display: block; font-size: 1.125rem; line-height: 1.2; }
+.grade { display: inline-block; margin: 4px 8px 0 0; padding: 1px 10px; border-radius: 99px; background: var(--amber); color: var(--on-amber); font-size: 1rem; font-weight: 600; }
+.goal { display: inline-block; margin-top: 4px; color: var(--quiet); font-size: 1.0625rem; font-variant-numeric: tabular-nums; }
+.track { display: block; height: 10px; margin-top: 8px; border-radius: 99px; background: var(--locked); overflow: hidden; }
+.track i { display: block; height: 100%; border-radius: 99px; background: var(--accent); }
+[data-theme='contrast'] .track { box-shadow: 0 0 0 1px #000000; }
+
+/* Задача дня */
+.play { margin-bottom: 16px; }
+.calendar { padding: 12px 8px 14px; border-radius: 18px; background: var(--panel); box-shadow: 0 0 0 1px var(--edge); }
+.calendar header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.calendar h2 { font-size: min(1.0625rem, 5vw); text-align: center; }
+.icon-button.forward .icon { transform: rotate(180deg); }
+.dates { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-gap: 5px; }
+.weekday { color: var(--quiet); font-size: 1rem; font-weight: 600; text-align: center; }
+.date { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 50px; border-radius: 10px; background: var(--cell-bg); box-shadow: 0 0 0 1px var(--edge); font-size: 1.125rem; font-weight: 600; }
+.date .icon { width: 15px; height: 15px; margin-top: 2px; }
+.date.done { background: var(--amber); color: var(--on-amber); }
+.date.today { box-shadow: 0 0 0 3px var(--accent); }
+.date:disabled { background: transparent; box-shadow: none; color: var(--quiet); font-weight: 400; }
+
+/* Статистика */
+.panel h3 { margin-bottom: 2px; font-family: var(--display); font-size: min(1.0625rem, 5.4vw); font-weight: 600; color: var(--accent); }
+.option strong { flex: none; font-variant-numeric: tabular-nums; }
 
 /* Библиотека GRIDMORO */
 .shelf-card { display: flex; align-items: center; min-height: 104px; margin-bottom: 12px; padding: 14px; border-radius: var(--radius); background: var(--panel); box-shadow: 0 0 0 1px var(--edge); }
@@ -669,7 +755,7 @@ h2:focus-visible { outline: none; }
 [data-shape='soft'] .tool.hint-key { background-image: linear-gradient(170deg, #fff0c8, var(--amber) 60%); }
 [data-shape='soft'] .board { border-radius: 14px; box-shadow: 0 0 0 1.5px var(--line), 0 8px 22px var(--shadow); }
 [data-shape='soft'] .panel { border-radius: 28px; box-shadow: var(--plump), 0 12px 34px var(--shadow); }
-[data-shape='soft'] .tier:not(.last), [data-shape='soft'] .chapter, [data-shape='soft'] .shelf-card:not(.current) { box-shadow: var(--plump), 0 4px 10px var(--shadow); }
+[data-shape='soft'] .tier:not(.last), [data-shape='soft'] .medal, [data-shape='soft'] .calendar, [data-shape='soft'] .shelf-card:not(.current) { box-shadow: var(--plump), 0 4px 10px var(--shadow); }
 [data-shape='soft'] .level.done, [data-shape='soft'] .level.ready:not(.next) { box-shadow: var(--plump), 0 3px 8px var(--shadow); }
 
 /* Заставка GRIDMORO */

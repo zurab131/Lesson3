@@ -1,20 +1,41 @@
 import { homeScene } from '../art/desk';
-import { dictionaries, formatTime, modeName, resolveLanguage, type Strings } from '../i18n';
-import { CHAPTERS, LEVEL_COUNT, TIER_COUNT, tierLimit, tierSize, type Mode } from '../levels';
+import { dictionaries, fill, formatDay, formatTime, modeName, resolveLanguage, type Strings } from '../i18n';
+import { LEVEL_COUNT, PICTURE_SIZE, TIER_COUNT, tierLimit, tierSize, type Mode } from '../levels';
+import { localDay, utcDay } from '../levels/days';
 import { MANIFEST } from '../library/manifest';
 import { shelf } from '../library/shelf';
 import type { Cue, Feedback } from '../platform/feedback';
+import { TRACKS } from '../platform/music';
 import type { Lifecycle } from '../platform/lifecycle';
 import { askReward, type Prize, type RewardEvents, type RewardResult, type RewardSource } from '../platform/rewards';
 import { QueuedWriter, type KeyValueStore } from '../platform/storage';
-import { parseFree, recordLoss, recordWin, skipFree, type Free } from '../state/free';
-import { doneCount, isUnlocked, nextLevel, parseProgress, recordLevel, type Progress } from '../state/progress';
+import {
+  addPlay,
+  currentDays,
+  EMPTY_AWARDS,
+  medalCount,
+  MEDAL_TOTAL,
+  nearestMedal,
+  parseAwards,
+  recordOutcome,
+  settle,
+  tierOf,
+  type Awards,
+  type Collected,
+  type MedalId,
+  type SpeedId,
+} from '../state/awards';
+import { parseDaily, recordDaily, type DailyLog } from '../state/daily';
+import { parseFree, recordLoss, recordWin, resetFree, skipFree, winPercent, type Free } from '../state/free';
+import { doneCount, isPictureDone, parseProgress, pictureParts, recordLevel, starCount, type Progress } from '../state/progress';
 import { parseGame, serializeGame } from '../state/save';
 import { Session, type Clock } from '../state/session';
 import { hasEffects, isSoft, parseSettings, THEMES, type Settings } from '../state/settings';
+import { albumPages, calendar, medalGoal, medalList, photo } from './collections';
 import { clear, h } from './dom';
-import { GameScreen } from './game-screen';
+import { GameScreen, type Ending } from './game-screen';
 import { digit, icon, useSoftIcons } from './icons';
+import { journeyMap } from './journey';
 import { showSplash } from './splash';
 
 export interface AppPlatform {
@@ -22,6 +43,8 @@ export interface AppPlatform {
   feedback: Feedback;
   lifecycle: Lifecycle;
   clock: Clock;
+  /** Число и время по часам телефона. */
+  now(): Date;
   createId(): string;
   setBars(color: string, dark: boolean): void;
 }
@@ -29,7 +52,7 @@ export interface AppPlatform {
 type Toggle = 'sound' | 'vibration' | 'showTimer' | 'highlight' | 'reduceMotion';
 /** Сколько секунд длится пробная реклама. */
 const AD_SECONDS = 5;
-type Screen = 'home' | 'tiers' | 'levels' | 'library' | 'game';
+type Screen = 'home' | 'tiers' | 'levels' | 'daily' | 'album' | 'medals' | 'library' | 'game';
 
 /** Номер этой игры в каталоге серии. */
 const GAME_ID = 'G004';
@@ -40,7 +63,15 @@ export class DesyatkaApp {
   private settings: Settings = parseSettings(null);
   private progress: Progress = {};
   private free: Free = parseFree(null);
+  private daily: DailyLog = {};
+  private awards: Awards = EMPTY_AWARDS;
   private session: Session | null = null;
+  /** Сколько времени партии уже попало в медали. */
+  private counted = 0;
+  /** Что принесла последняя победа. */
+  private won: { medals: MedalId[]; picture: number | null } = { medals: [], picture: null };
+  /** Мелодию слушают в настройках. */
+  private trying = false;
   private gameScreen: GameScreen | null = null;
   private screen: Screen = 'home';
   private damaged = false;
@@ -53,10 +84,13 @@ export class DesyatkaApp {
   }
 
   async start(): Promise<void> {
-    const [settings, progress, free, game] = await Promise.all(['settings', 'progress', 'free', 'game'].map((key) => this.read(key)));
+    const [settings, progress, free, daily, awards, game] = await Promise.all(['settings', 'progress', 'free', 'daily', 'awards', 'game'].map((key) => this.read(key)));
     this.settings = parseSettings(settings);
     this.progress = parseProgress(progress);
     this.free = parseFree(free);
+    this.daily = parseDaily(daily);
+    this.awards = parseAwards(awards) ?? this.firstAwards();
+    this.settleAwards();
     if (game) {
       const saved = parseGame(JSON.stringify(game));
       if (saved) this.session = Session.restore(saved, this.platform.clock);
@@ -112,6 +146,46 @@ export class DesyatkaApp {
     this.platform.setBars(getComputedStyle(page).getPropertyValue('--wall').trim(), theme === 'dark');
   }
 
+  /** Игра обновилась с версии без медалей: прежние победы засчитываются. */
+  private firstAwards(): Awards {
+    const { tiers } = this.free;
+    const best: Awards['best'] = {};
+    tiers.forEach(({ bestMs }, i) => {
+      if (bestMs) best[`tier${i}` as SpeedId] = bestMs;
+    });
+    return { ...EMPTY_AWARDS, wins: doneCount(this.progress) + tiers.reduce((sum, tier) => sum + tier.solved, 0), best };
+  }
+
+  private get collected(): Collected {
+    return { stars: starCount(this.progress), daily: Object.keys(this.daily).length };
+  }
+
+  private settleAwards(): MedalId[] {
+    const { awards, fresh } = settle(this.awards, this.collected);
+    this.awards = awards;
+    this.saveAwards();
+    return fresh;
+  }
+
+  private saveAwards(): void {
+    this.writer.write('awards', JSON.stringify(this.awards));
+  }
+
+  /** Прибавляет к медалям время, прошедшее в партии с прошлого раза. */
+  private countPlay(): void {
+    if (this.screen !== 'game' || !this.session) return;
+    const { elapsedMs } = this.session;
+    if (elapsedMs > this.counted) this.awards = addPlay(this.awards, elapsedMs - this.counted, this.platform.now().getTime());
+    this.counted = elapsedMs;
+  }
+
+  /** Музыка звучит, пока идёт партия, и когда мелодию выбирают в настройках. */
+  private syncMusic(): void {
+    const { music } = this.settings;
+    const playing = this.trying || (this.screen === 'game' && this.session !== null && !this.session.isPaused);
+    this.platform.feedback.music(playing && music !== 'off' ? music : null);
+  }
+
   private cue(cue: Cue): void {
     const { sound, vibration } = this.settings;
     this.platform.feedback.play(cue, { sound, vibration });
@@ -131,6 +205,7 @@ export class DesyatkaApp {
     this.screen = screen;
     clear(this.root);
     this.root.append(element);
+    this.syncMusic();
   }
 
   private showHome(): void {
@@ -138,7 +213,16 @@ export class DesyatkaApp {
     const { session, progress } = this;
     const started = session?.isInProgress ? session : null;
     const land = h('div', { class: 'land' });
-    const hero = h('header', { class: 'hero' }, h('h1', {}, t.title), h('p', {}, t.tagline));
+    const now = this.platform.now();
+    const today = utcDay(now);
+    const days = currentDays(this.awards, localDay(now));
+    const hero = h(
+      'header',
+      { class: 'hero' },
+      h('h1', {}, t.title),
+      h('p', {}, t.tagline),
+      days > 1 ? h('p', { class: 'days' }, `${t.daysNow}: ${days}`) : null,
+    );
     const button = (label: string, onclick: () => void, detail = '', style = '') =>
       h('button', { class: `button ${style}`, onclick }, label, detail ? h('small', {}, detail) : null);
     const cover = h(
@@ -152,7 +236,9 @@ export class DesyatkaApp {
         { class: 'menu' },
         started ? button(t.continue, () => this.resumeGame(), modeName(t, started.mode), 'primary') : null,
         button(t.journey, () => this.showLevels(), `${doneCount(progress)} / ${LEVEL_COUNT}`, started ? '' : 'primary'),
+        button(t.daily, () => this.showDaily(), today in this.daily ? t.dailyDone : formatDay(today, t.locale)),
         button(t.play, () => this.showTiers(), this.free.last === null ? '' : t.tiers[this.free.last]),
+        h('div', { class: 'menu-row' }, button(t.album, () => this.showAlbum(), '', 'quiet'), button(t.medals, () => this.showMedals(), '', 'quiet')),
         h('div', { class: 'menu-row' }, button(t.settings, () => this.openSettings(), '', 'quiet'), button(t.help, () => this.openHelp(), '', 'quiet')),
         button(t.library, () => this.showLibrary(), '', 'quiet'),
       ),
@@ -209,49 +295,123 @@ export class DesyatkaApp {
     else this.choose({ kind: 'free', tier, index: this.free.tiers[tier]!.next });
   }
 
-  private showLevels(): void {
-    const t = this.text;
-    const { progress } = this;
-    const next = nextLevel(progress);
-    const node = (index: number) => {
-      const result = progress[index];
-      const open = isUnlocked(progress, index);
-      const state = result ? (result.clean ? t.levelStar : t.levelDone) : open ? '' : t.levelLocked;
-      return h(
-        'button',
-        {
-          class: `level ${result ? 'done' : open ? 'ready' : 'locked'}${index === next ? ' next' : ''}`,
-          disabled: !open,
-          'aria-label': [`${t.level} ${index + 1}`, state].filter(Boolean).join(', '),
-          onclick: () => this.choose({ kind: 'level', index }),
-        },
-        h('span', {}, String(index + 1)),
-        result ? icon(result.clean ? 'star' : 'check') : open ? null : icon('lock'),
-      );
-    };
-    const chapters = CHAPTERS.map((start, i) => {
-      const end = CHAPTERS[i + 1] ?? LEVEL_COUNT;
-      return h(
-        'section',
-        { class: 'chapter' },
-        h('h2', {}, t.chapters[i]!),
-        h('div', { class: 'levels-grid' }, ...Array.from({ length: end - start }, (_, n) => node(start + n))),
-      );
-    });
+  /** Страница с заголовком и прокруткой. */
+  private page(screen: Screen, title: string, tally: string, ...content: (Node | null)[]): HTMLElement {
     const page = h(
       'main',
-      { class: 'screen page' },
+      { class: `screen page ${screen}` },
       h(
         'div',
         { class: 'bar' },
-        h('button', { class: 'icon-button', 'aria-label': t.back, onclick: () => this.showHome() }, icon('back')),
-        h('h1', {}, t.journey),
-        h('span', { class: 'tally' }, `${doneCount(progress)}/${LEVEL_COUNT}`),
+        h('button', { class: 'icon-button', 'aria-label': this.text.back, onclick: () => this.showHome() }, icon('back')),
+        h('h1', {}, title),
+        h('span', { class: 'tally' }, tally),
       ),
-      h('div', { class: 'scroll' }, ...chapters, h('p', { class: 'hint' }, t.moreSoon)),
+      h('div', { class: 'scroll' }, ...content),
     );
-    this.show('levels', page);
+    this.show(screen, page);
+    return page;
+  }
+
+  private showLevels(): void {
+    const { progress, text: t } = this;
+    const page = this.page('levels', t.journey, `${doneCount(progress)}/${LEVEL_COUNT}`);
+    const scroll = page.querySelector<HTMLElement>('.scroll')!;
+    scroll.append(
+      journeyMap(t, progress, scroll.clientWidth, hasEffects(this.settings.theme), {
+        level: (index) => this.choose({ kind: 'level', index }),
+        picture: (index) => this.openPicture(index),
+      }),
+    );
     page.querySelector('.level.next')?.scrollIntoView({ block: 'center' });
+  }
+
+  private showDaily(month?: string): void {
+    const t = this.text;
+    const today = utcDay(this.platform.now());
+    const play = (day: string) => this.choose({ kind: 'daily', day });
+    this.page(
+      'daily',
+      t.daily,
+      '',
+      h('p', { class: 'hint' }, t.dailyHint),
+      h(
+        'button',
+        { class: 'button primary play', onclick: () => play(today) },
+        today in this.daily ? t.dailyReplay : t.dailyPlay,
+        h('small', {}, formatDay(today, t.locale)),
+      ),
+      calendar(t, { month: month ?? today.slice(0, 7), today, log: this.daily, play, turn: (next) => this.showDaily(next) }),
+    );
+  }
+
+  private showAlbum(): void {
+    const { progress, text: t } = this;
+    const done = t.pictures.filter((_, i) => isPictureDone(progress, i)).length;
+    this.page(
+      'album',
+      t.album,
+      `${done}/${t.pictures.length}`,
+      h('p', { class: 'hint' }, t.albumHint),
+      albumPages(t, progress, (picture) => this.openPicture(picture)),
+    );
+  }
+
+  private showMedals(): void {
+    const { awards, text: t } = this;
+    this.page(
+      'medals',
+      t.medals,
+      `${medalCount(awards)}/${MEDAL_TOTAL}`,
+      h('p', { class: 'hint' }, t.medalsHint),
+      medalList(t, awards, this.collected),
+      h('button', { class: 'button', onclick: () => this.openStats() }, t.stats),
+    );
+  }
+
+  private openPicture(picture: number, title = this.text.album): void {
+    const close = () => this.dismissSheet();
+    this.openSheet(title, close, photo(this.text, picture), h('button', { class: 'button primary', onclick: close }, this.text.close));
+  }
+
+  /** Успехи по трудностям: партии, победы, серия, лучшее время и очки. */
+  private openStats(): void {
+    const { free, text: t } = this;
+    const back = () => this.dismissSheet();
+    const row = (name: string, value: string) => h('div', { class: 'option' }, h('span', {}, name), h('strong', {}, value));
+    const cards = free.tiers.flatMap((record, tier) => {
+      const { solved, lost, streak, bestMs, bestScore } = record;
+      if (solved + lost === 0 && bestScore === null) return [];
+      return [
+        h(
+          'section',
+          { class: 'options' },
+          h('h3', {}, t.tiers[tier]!),
+          row(t.played, String(solved + lost)),
+          row(t.wins, `${solved} · ${winPercent(record)} %`),
+          row(t.streak, String(streak)),
+          row(t.best, bestMs === null ? '—' : formatTime(bestMs)),
+          row(t.record, bestScore === null ? '—' : String(bestScore)),
+        ),
+      ];
+    });
+    const reset = () => {
+      this.saveFree(resetFree(free));
+      this.openStats();
+    };
+    this.openSheet(
+      t.stats,
+      back,
+      ...(cards.length > 0 ? cards : [h('p', { class: 'hint' }, t.noStats)]),
+      h(
+        'div',
+        { class: 'menu' },
+        h('button', { class: 'button primary', onclick: back }, t.close),
+        cards.length > 0
+          ? h('button', { class: 'button quiet', onclick: () => this.confirm(t.resetAsk, t.resetHint, t.resetYes, reset, () => this.openStats()) }, t.reset)
+          : null,
+      ),
+    );
   }
 
   /** Полка других игр серии, канон R01. Партию не трогает. */
@@ -283,7 +443,7 @@ export class DesyatkaApp {
     const t = this.text;
     const { session } = this;
     if (!session?.isInProgress) this.startGame(mode);
-    else if (session.mode.kind === mode.kind && session.mode.index === mode.index && mode.kind === 'level') this.resumeGame();
+    else if (mode.kind !== 'free' && JSON.stringify(session.mode) === JSON.stringify(mode)) this.resumeGame();
     else this.confirm(t.otherAsk, t.otherHint, t.yes, () => this.startGame(mode), () => this.dismissSheet());
   }
 
@@ -308,49 +468,104 @@ export class DesyatkaApp {
   private showGame(): void {
     const session = this.session!;
     const { mode } = session;
-    const next: Mode | null = mode.kind === 'level' && mode.index + 1 >= LEVEL_COUNT ? null : { ...mode, index: mode.index + 1 };
-    const screen = new GameScreen(session, this.text, this.settings, this.isCalm, next !== null, {
+    const next: Mode | null = mode.kind === 'daily' || (mode.kind === 'level' && mode.index + 1 >= LEVEL_COUNT) ? null : { ...mode, index: mode.index + 1 };
+    const screen = new GameScreen(session, this.text, this.settings, this.isCalm, {
       back: () => this.leaveGame(),
       pause: () => this.openPause(),
       changed: () => this.gameChanged(),
       cue: (cue) => this.cue(cue),
-      next: () => (next ? this.startGame(next) : this.showLevels()),
+      next: () => (next ? this.startGame(next) : mode.kind === 'daily' ? this.showDaily() : this.showLevels()),
+      ending: () => this.ending(next !== null),
+      ended: () => this.showFoundPicture(),
       again: () => this.startGame(mode),
       watchAd: (prize) => this.watchAd(prize),
     });
+    this.counted = session.elapsedMs;
     this.show('game', screen.element);
     this.gameScreen = screen;
     screen.layout();
     session.resume();
+    this.syncMusic();
   }
 
   private gameChanged(): void {
     const { session } = this;
-    if (session?.status === 'lost') {
-      // Партия закончена один раз, поэтому и проигрыш считается один раз.
-      if (session.mode.kind === 'free') this.saveFree(recordLoss(this.free, session.mode.tier, session.game.score));
-    } else if (session?.status === 'won') {
-      const { mode, isClean, game } = session;
-      const ms = Math.round(session.elapsedMs);
-      if (mode.kind === 'free') {
-        this.saveFree(recordWin(this.free, mode.tier, mode.index, ms, isClean, game.score));
-      } else {
-        this.progress = recordLevel(this.progress, mode.index, ms, isClean);
-        this.writer.write('progress', JSON.stringify(this.progress));
-      }
-    }
+    this.countPlay();
+    if (session?.isFinished) this.recordEnd(session);
     this.saveGame();
+  }
+
+  /** Партия кончилась. Метка партии не даёт засчитать её в медали дважды. */
+  private recordEnd(session: Session): void {
+    const { mode, isClean, game } = session;
+    const won = session.status === 'won';
+    const ms = Math.round(session.elapsedMs);
+    let picture: number | null = null;
+    if (mode.kind === 'free') {
+      this.saveFree(won ? recordWin(this.free, mode.tier, mode.index, ms, isClean, game.score) : recordLoss(this.free, mode.tier, game.score));
+    } else if (won && mode.kind === 'daily') {
+      this.daily = recordDaily(this.daily, mode.day, ms, isClean);
+      this.writer.write('daily', JSON.stringify(this.daily));
+    } else if (won && mode.kind === 'level') {
+      const group = Math.floor(mode.index / PICTURE_SIZE);
+      const before = isPictureDone(this.progress, group);
+      this.progress = recordLevel(this.progress, mode.index, ms, isClean);
+      if (!before && isPictureDone(this.progress, group)) picture = group;
+      this.writer.write('progress', JSON.stringify(this.progress));
+    }
+    this.awards = recordOutcome(this.awards, {
+      resultId: session.id,
+      won,
+      board: won && isClean && mode.kind === 'free' ? (`tier${mode.tier}` as SpeedId) : null,
+      elapsedMs: ms,
+      day: localDay(this.platform.now()),
+    });
+    this.won = { medals: this.settleAwards(), picture };
+    if (this.won.medals.length > 0 && picture === null) this.cue('medal');
+  }
+
+  private ending(hasNext: boolean): Ending {
+    const { session, text: t, awards, progress } = this;
+    const { mode, status } = session!;
+    const next = hasNext ? t.next : mode.kind === 'daily' ? t.daily : t.journey;
+    const [fresh] = this.won.medals;
+    const medal = fresh ? `${t.medalNew} ${t.medalNames[fresh]}, ${t.grades[tierOf(awards, fresh)]}` : '';
+    if (status !== 'won') return { title: t.gameOver, note: medal, next };
+    const title = mode.kind === 'daily' ? t.dailyWon : mode.kind === 'free' ? t.solved : doneCount(progress) < LEVEL_COUNT ? t.won : t.allDone;
+    if (medal) return { title, note: medal, next };
+    if (mode.kind === 'level') {
+      const parts = pictureParts(progress, Math.floor(mode.index / PICTURE_SIZE)).filter(Boolean).length;
+      if (parts < PICTURE_SIZE) return { title, note: fill(t.pictureNote, parts, PICTURE_SIZE), next };
+    }
+    const near = nearestMedal(awards, this.collected);
+    return { title, note: near ? `${t.medalNames[near]}: ${medalGoal(t, awards, near, this.collected)}` : '', next };
+  }
+
+  /** Последняя часть нашлась: картина показывается целиком. */
+  private showFoundPicture(): void {
+    const { picture } = this.won;
+    if (picture === null) return;
+    this.won = { ...this.won, picture: null };
+    this.cue('picture');
+    this.openPicture(picture, this.text.pictureFound);
+    // Касание, пропустившее ожидание, не должно сразу закрыть картину.
+    const panel = this.sheet!.element;
+    panel.classList.add('guarded');
+    window.setTimeout(() => panel.classList.remove('guarded'), 400);
   }
 
   /** Пока ролик на экране, партия стоит: ни время, ни ходы не идут. */
   private async watchAd(prize: Prize): Promise<RewardResult> {
     const { session, gameScreen } = this;
+    this.countPlay();
     session?.pause();
+    this.syncMusic();
     gameScreen?.cover(true);
     this.saveGame();
     const result = await askReward(this.rewards, prize);
     gameScreen?.cover(false);
     session?.resume();
+    this.syncMusic();
     return result;
   }
 
@@ -388,6 +603,8 @@ export class DesyatkaApp {
   }
 
   private leaveGame(): void {
+    this.countPlay();
+    this.saveAwards();
     this.session?.pause();
     this.saveGame();
     this.showHome();
@@ -414,6 +631,10 @@ export class DesyatkaApp {
     const { sheet } = this;
     if (!sheet) return;
     this.sheet = null;
+    if (this.trying) {
+      this.trying = false;
+      this.syncMusic();
+    }
     sheet.element.remove();
     this.root.firstElementChild?.removeAttribute('aria-hidden');
     if (sheet.from instanceof HTMLElement && sheet.from.isConnected) sheet.from.focus({ preventScroll: true });
@@ -437,7 +658,11 @@ export class DesyatkaApp {
     const { session, text: t } = this;
     if (!session || session.isFinished || !this.gameScreen) return;
     const { mode } = session;
+    this.countPlay();
+    this.saveAwards();
     session.pause();
+    this.trying = false;
+    this.syncMusic();
     this.gameScreen.cover(true);
     this.saveGame();
     const button = (label: string, onclick: () => void, style = '') => h('button', { class: `button ${style}`, onclick }, label);
@@ -471,6 +696,7 @@ export class DesyatkaApp {
     this.dismissSheet();
     this.gameScreen?.cover(false);
     this.session?.resume();
+    this.syncMusic();
   }
 
   private openSettings(): void {
@@ -483,7 +709,7 @@ export class DesyatkaApp {
       input.checked = settings[name];
       return h('label', { class: 'option' }, h('span', {}, t[name]), input);
     };
-    const choice = <K extends 'theme' | 'language'>(name: K, label: string, options: readonly (readonly [Settings[K], string])[]) => {
+    const choice = <K extends 'theme' | 'language' | 'music'>(name: K, label: string, options: readonly (readonly [Settings[K], string])[]) => {
       const select = h(
         'select',
         { name, onchange: () => this.change({ [name]: select.value }, true) },
@@ -498,6 +724,7 @@ export class DesyatkaApp {
         'div',
         { class: 'options' },
         toggle('sound'),
+        choice('music', t.music, (['off', ...TRACKS] as const).map((v) => [v, t.tracks[v]] as const)),
         toggle('vibration'),
         toggle('showTimer'),
         toggle('highlight'),
@@ -515,6 +742,8 @@ export class DesyatkaApp {
     this.applyLook();
     const scroll = this.sheet?.element.querySelector('.panel')?.scrollTop ?? 0;
     this.redraw();
+    this.trying = 'music' in part;
+    this.syncMusic();
     this.openSettings();
     const panel = this.sheet!.element.querySelector('.panel')!;
     panel.scrollTop = scroll;
@@ -564,11 +793,13 @@ export class DesyatkaApp {
   // События телефона
 
   private handleHide(): void {
-    this.platform.feedback.suspend();
     // На других экранах партия уже записана, лишняя запись могла бы её только испортить.
-    if (this.screen !== 'game' || !this.session) return;
-    if (!this.session.isFinished && !this.sheet) this.openPause();
-    this.saveGame();
+    if (this.screen === 'game' && this.session) {
+      if (!this.session.isFinished && !this.sheet) this.openPause();
+      this.saveGame();
+    }
+    // Последним, чтобы ничто снова не разбудило звук.
+    this.platform.feedback.suspend();
   }
 
   private handleBack(): void {
@@ -582,5 +813,6 @@ export class DesyatkaApp {
   private handleResize(): void {
     if (this.screen === 'game') this.gameScreen?.layout();
     else if (this.screen === 'home' && !this.sheet) this.showHome();
+    else if (this.screen === 'levels' && !this.sheet) this.showLevels();
   }
 }

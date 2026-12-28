@@ -13,7 +13,7 @@ mkdirSync(out, { recursive: true });
 const server = await preview({ preview: { port: 4180, strictPort: true } });
 const url = 'http://localhost:4180/';
 const browser = await chromium.launch();
-const progress = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [i, { bestMs: 60000, clean: i % 4 !== 1 }]));
+const progress = Object.fromEntries(Array.from({ length: 34 }, (_, i) => [i, { bestMs: 60000, clean: i % 4 !== 1 }]));
 
 async function phone(theme, locale, sharp = false, viewport = { width: 393, height: 780 }) {
   const context = await browser.newContext({
@@ -121,7 +121,10 @@ async function shots(theme, locale) {
   await page.keyboard.press('Escape');
   await moves(page, answer.slice(4));
   await page.waitForSelector('.result');
-  await page.waitForTimeout(1600);
+  await page.waitForSelector('.photo.large');
+  await shot('9-picture');
+  await page.waitForTimeout(1200);
+  await page.locator('.panel .primary').tap();
   await shot('9-result');
   await page.locator('.bar .icon-button').first().tap();
   await page.locator('.menu .button', { hasText: /GRIDMORO/ }).tap();
@@ -130,6 +133,11 @@ async function shots(theme, locale) {
   await page.locator('.menu .button', { hasText: /^(Как играть|How to play)/ }).tap();
   await shot('11-how');
   await page.locator('.sheet .button').last().tap();
+  for (const [name, file] of [[/^(Задача|Daily)/, '14-daily'], [/^(Альбом|Album)/, '15-album'], [/^(Медали|Medals)/, '16-medals']]) {
+    await page.locator('.menu .button', { hasText: name }).tap();
+    await shot(file);
+    await page.locator('.bar .icon-button').first().tap();
+  }
   await play(page).tap();
   await page.locator('.tier').nth(4).tap();
   await toDeadEnd(page);

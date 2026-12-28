@@ -1,3 +1,5 @@
+import { TRACKS, type Track } from '../platform/music';
+
 export type Language = 'auto' | 'ru' | 'en';
 
 /**
@@ -14,6 +16,7 @@ export const hasEffects = (theme: Theme): theme is EffectTheme => theme !== 'con
 export interface Settings {
   sound: boolean;
   vibration: boolean;
+  music: Track | 'off';
   showTimer: boolean;
   reduceMotion: boolean;
   /** Отмечать числа, которые подходят к выбранному. */
@@ -24,6 +27,7 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Readonly<Settings> = {
   sound: true,
+  music: 'pencil',
   vibration: true,
   showTimer: true,
   reduceMotion: false,
@@ -40,6 +44,7 @@ export function parseSettings(raw: unknown): Settings {
   const language = s.language;
   return {
     sound: bool('sound'),
+    music: s.music === 'off' ? 'off' : (TRACKS.find((v) => v === s.music) ?? 'pencil'),
     vibration: bool('vibration'),
     showTimer: bool('showTimer'),
     reduceMotion: bool('reduceMotion'),

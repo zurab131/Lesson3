@@ -18,9 +18,21 @@ export interface GameHandlers {
   changed(): void;
   cue(cue: Cue): void;
   next(): void;
+  /** Что сказать в итоге. Спрашивается, когда итог уже записан. */
+  ending(): Ending;
+  /** Итог на экране. */
+  ended(): void;
   again(): void;
   /** Показывает рекламу и отвечает, чем она кончилась. */
   watchAd(prize: Prize): Promise<RewardResult>;
+}
+
+export interface Ending {
+  title: string;
+  /** Новая медаль, часть картины или ближайшая медаль. */
+  note: string;
+  /** Подпись главной кнопки после победы. */
+  next: string;
 }
 
 /** Итог ждёт, пока соберётся «10». Касание пропускает ожидание. */
@@ -60,14 +72,12 @@ export class GameScreen {
     private readonly text: Strings,
     private readonly settings: Settings,
     private readonly calm: boolean,
-    /** Есть ли поле после этого. */
-    private readonly hasNext: boolean,
     private readonly on: GameHandlers,
   ) {
     const t = text;
     this.adviser = new Adviser(session);
     const { mode } = session;
-    this.board = new BoardView(t, mode.kind === 'level' ? mode.index : mode.tier * 3 + mode.index, (cell) => this.tapCell(cell));
+    this.board = new BoardView(t, mode.kind === 'level' ? mode.index : mode.kind === 'free' ? mode.tier * 3 + mode.index : Number(mode.day.slice(8)), (cell) => this.tapCell(cell));
     const tool = (name: string, picture: IconName, label: string, onclick: () => void) =>
       h('button', { class: `tool ${name}`, onclick }, icon(picture), h('span', { class: 'label' }, label), h('small', { 'aria-hidden': 'true' }));
     this.undo = tool('undo', 'undo', t.undo, () => this.act({ type: 'undo' }));
@@ -306,7 +316,8 @@ export class GameScreen {
     const { text: t, session, on } = this;
     const won = session.status === 'won';
     const free = session.mode.kind === 'free';
-    const heading = h('h2', { tabindex: '-1' }, won ? (free ? t.solved : this.hasNext ? t.won : t.allDone) : t.gameOver);
+    const { title, note, next } = on.ending();
+    const heading = h('h2', { tabindex: '-1' }, title);
     const details = h('p', {});
     if (free) details.append(h('span', { class: 'points' }, `${t.points} ${session.game.score}`));
     if (won) {
@@ -319,7 +330,7 @@ export class GameScreen {
     const buttons = won
       ? [
           h('button', { class: 'button quiet', onclick: on.again }, t.again),
-          h('button', { class: 'button primary', onclick: on.next }, this.hasNext ? t.next : t.journey),
+          h('button', { class: 'button primary', onclick: on.next }, next),
         ]
       : [
           h('button', { class: 'button quiet', onclick: on.back }, t.home),
@@ -331,6 +342,8 @@ export class GameScreen {
     this.guard(result);
     heading.focus({ preventScroll: true });
     this.showCaption();
+    if (note) this.caption.textContent = note;
+    on.ended();
   }
 
   private guard(panel: HTMLElement): void {

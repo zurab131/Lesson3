@@ -1,9 +1,11 @@
-// Строит уровни, запас полей пяти трудностей и проверенные решения к ним.
-// Запуск: npm run levels. Выпущенные уровни менять нельзя: запускать только до выпуска или для новых.
-import { mkdirSync, writeFileSync } from 'node:fs';
+// Строит новые уровни путешествия и проверенные решения к ним.
+// Запуск: npm run levels. Выпущенное не меняется: уровни 1–30 (0.1.0) и запас полей по трудностям берутся готовыми.
+import { readFileSync, writeFileSync } from 'node:fs';
 import { hasPair, leftOn, pairsOf, replay, statusOf, withCopy, type Board, type Move } from '../src/engine/game';
 import { createRandom, randomBelow } from '../src/engine/prng';
 import { solve } from '../src/engine/solver';
+import { LEVEL_DATA } from '../src/levels/data';
+import { POOLS } from '../src/levels/pools';
 import { mix } from '../src/levels/shuffle';
 
 interface Plan {
@@ -58,40 +60,47 @@ function make(plan: Plan, seed: string, used: Set<string>): { board: Board; limi
 }
 
 const p = (size: number, limit: number, need: number, low: number, high: number): Plan => ({ size, limit, need, luck: [low, high] });
-const LEVELS: readonly Plan[] = [
-  // Первая страница: только пары, потом первое добавление.
-  p(8, 0, 0, 95, 100), p(10, 0, 0, 80, 100), p(12, 0, 0, 55, 75), p(12, 2, 1, 75, 95), p(14, 2, 1, 70, 85),
-  p(14, 0, 0, 40, 60), p(16, 2, 1, 60, 75), p(18, 3, 1, 65, 80), p(16, 0, 0, 25, 40), p(18, 2, 1, 50, 62),
-  // Поля в клетку
-  p(18, 2, 1, 45, 55), p(20, 3, 1, 50, 60), p(22, 2, 1, 40, 50), p(18, 0, 0, 15, 25), p(24, 3, 2, 45, 55),
-  p(24, 2, 1, 32, 42), p(27, 3, 1, 40, 50), p(20, 0, 0, 10, 18), p(27, 2, 1, 26, 34), p(27, 3, 2, 34, 42),
-  // Перемена
-  p(27, 2, 1, 22, 30), p(30, 3, 1, 32, 40), p(30, 2, 1, 20, 26), p(24, 0, 0, 6, 12), p(33, 3, 2, 26, 34),
-  p(36, 3, 1, 24, 32), p(36, 2, 1, 14, 20), p(27, 1, 1, 8, 14), p(36, 0, 0, 3, 8), p(45, 2, 1, 10, 16),
-];
-const TIERS: readonly Plan[] = [p(18, 5, 1, 80, 100), p(27, 4, 1, 50, 65), p(36, 3, 1, 28, 42), p(45, 2, 1, 12, 20), p(54, 1, 1, 2, 7)];
-const POOL = 100;
+/** Сколько уровней вышло раньше. */
+const KEEP = 30;
+/**
+ * Главы 4–8: сколько уровней, размер поля и доля случайных побед в начале и в конце. Каждая начинается легче,
+ * чем кончилась прошлая.
+ */
+const CHAPTERS = [
+  { count: 15, size: [24, 42], luck: [44, 16] },
+  { count: 15, size: [27, 45], luck: [36, 12] },
+  { count: 15, size: [30, 48], luck: [30, 9] },
+  { count: 15, size: [33, 54], luck: [25, 6] },
+  { count: 10, size: [36, 63], luck: [20, 3] },
+] as const;
+/** Добавлений разрешено и нужно на самом деле. Поле без добавлений короче и коварнее. */
+const KINDS = [[2, 1], [3, 1], [0, 0], [3, 2], [2, 1], [1, 1], [2, 1]] as const;
+const PLANS = CHAPTERS.flatMap(({ count, size, luck }, chapter) =>
+  Array.from({ length: count }, (_, i) => {
+    const part = i / (count - 1);
+    const [limit, need] = KINDS[(i + chapter) % KINDS.length]!;
+    let numbers = Math.round(size[0] + (size[1] - size[0]) * part);
+    let middle = luck[0] + (luck[1] - luck[0]) * part;
+    if (need === 0) [numbers, middle] = [Math.round(numbers * 0.38) * 2, middle * 0.6];
+    if (need === 2) [numbers, middle] = [Math.min(numbers, 42), middle * 1.1];
+    return p(numbers, limit, need, middle * 0.75, middle * 1.25);
+  }),
+);
 
 const text = (move: Move) => (move === 'add' ? '+' : move.join('-'));
-const used = new Set<string>();
-const levels = LEVELS.map((plan, i) => {
-  const made = make(plan, `g004-level-${i}`, used);
-  console.log(`уровень ${i + 1}: ${plan.size} чисел, добавлений ${plan.limit}, случайная победа ${made.luck}%`);
+const FIXTURE = 'tests/fixtures/solutions.json';
+const solutions = JSON.parse(readFileSync(FIXTURE, 'utf8')) as { levels: string[]; pools: string[][] };
+const kept = LEVEL_DATA.slice(0, KEEP);
+const used = new Set<string>([...kept.map(([board]) => board), ...POOLS.flat()]);
+const fresh = PLANS.map((plan, i) => {
+  const made = make(plan, `g004-level-${KEEP + i}`, used);
+  console.log(`уровень ${KEEP + i + 1}: ${plan.size} чисел, добавлений ${plan.limit}, случайная победа ${made.luck}%`);
   return made;
 });
-const pools = TIERS.map((plan, tier) => {
-  const list = Array.from({ length: POOL }, (_, i) => make(plan, `g004-tier-${tier}-${i}`, used));
-  console.log(`трудность ${tier + 1}: в среднем ${(list.reduce((n, x) => n + x.luck, 0) / POOL).toFixed(1)}%`);
-  return list;
-});
+const rows = [...kept, ...fresh.map((l) => [l.board.join(''), l.limit] as const)];
 writeFileSync(
   'src/levels/data.ts',
-  `// Создано tools/make-levels.ts. Выпущенные уровни не менять.\n/** Числа по порядку чтения и сколько добавлений разрешено. */\nexport const LEVEL_DATA: readonly (readonly [string, number])[] = [\n${levels.map((l) => `  ['${l.board.join('')}', ${l.limit}],`).join('\n')}\n];\n`,
+  `// Создано tools/make-levels.ts. Выпущенные уровни не менять.\n/** Числа по порядку чтения и сколько добавлений разрешено. */\nexport const LEVEL_DATA: readonly (readonly [string, number])[] = [\n${rows.map(([board, limit]) => `  ['${board}', ${limit}],`).join('\n')}\n];\n`,
 );
-writeFileSync(
-  'src/levels/pools.ts',
-  `// Создано tools/make-levels.ts. Не править вручную.\nexport const TIER_LIMITS = [${TIERS.map((t) => t.limit).join(', ')}] as const;\nexport const POOLS: readonly (readonly string[])[] = [\n${pools.map((list) => `  [\n${list.map((x) => `    '${x.board.join('')}',`).join('\n')}\n  ],`).join('\n')}\n];\n`,
-);
-mkdirSync('tests/fixtures', { recursive: true });
-const solutions = (list: readonly { moves: Move[] }[]) => list.map((x) => x.moves.map(text).join(' '));
-writeFileSync('tests/fixtures/solutions.json', `${JSON.stringify({ levels: solutions(levels), pools: pools.map(solutions) }, null, 1)}\n`);
+const levels = [...solutions.levels.slice(0, KEEP), ...fresh.map((l) => l.moves.map(text).join(' '))];
+writeFileSync(FIXTURE, `${JSON.stringify({ levels, pools: solutions.pools }, null, 1)}\n`);

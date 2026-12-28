@@ -56,6 +56,18 @@ describe('советы не ходят по кругу', () => {
     }
   }, 30_000);
 
+  it.each([0, 1, 2, 3])('уровни путешествия, часть %i: с начала, с середины и из тупика советы ведут к победе', (part) => {
+    for (let index = part * 25; index < part * 25 + 25; index++) {
+      const mode: Mode = { kind: 'level', index };
+      const { moves } = randomMoves(mode, `journey-${index}`);
+      for (const keep of [0, Math.floor(moves.length / 2), moves.length]) {
+        const session = Session.start(mode, 'id', () => 0);
+        follow(session, moves.slice(0, keep));
+        if (session.status !== 'won') expect(obey(session), `${index + 1}`).toBeLessThanOrEqual(1);
+      }
+    }
+  }, 60_000);
+
   it('каждое поле, которое не даётся быстрому поиску, записано, и запись верна', () => {
     let hard = 0;
     for (const tier of [2, 3, 4]) {

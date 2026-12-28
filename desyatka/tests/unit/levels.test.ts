@@ -2,8 +2,9 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { hasPair, pairsOf, replay, statusOf, suits, type Board, type Game, type Move } from '../../src/engine/game';
 import { search, solve } from '../../src/engine/solver';
-import { CHAPTERS, freeGame, LEVEL_COUNT, levelGame, TIER_COUNT, tierLimit, tierSize } from '../../src/levels';
+import { CHAPTERS, dailyGame, freeGame, LEVEL_COUNT, levelGame, modeRoute, PICTURE_SIZE, TIER_COUNT, tierLimit, tierSize } from '../../src/levels';
 import { LEVEL_DATA } from '../../src/levels/data';
+import { isDay } from '../../src/levels/days';
 import { twin } from '../../src/levels/shuffle';
 import { field, freeSolution, levelSolution } from '../helpers';
 
@@ -16,8 +17,8 @@ const tiers = Array.from({ length: TIER_COUNT }, (_, i) => i);
 const all = Array.from({ length: LEVEL_COUNT }, (_, i) => i);
 
 describe('путешествие', () => {
-  it('каждый из 30 уровней очищается в пределах своих добавлений', () => {
-    expect(LEVEL_COUNT).toBe(30);
+  it('каждый из 100 уровней очищается в пределах своих добавлений', () => {
+    expect(LEVEL_COUNT).toBe(100);
     for (const i of all) clears(levelGame(i), levelSolution(i));
   });
 
@@ -36,7 +37,9 @@ describe('путешествие', () => {
     for (const i of [0, 1]) expect(everyWay(levelGame(i).start)).toBe(true);
   });
 
-  it('главы идут по порядку и начинаются с первого уровня', () => {
+  it('главы идут по порядку, начинаются с первого уровня и не режут картины', () => {
+    expect(CHAPTERS).toHaveLength(8);
+    for (const start of CHAPTERS) expect(start % PICTURE_SIZE).toBe(0);
     expect(CHAPTERS[0]).toBe(0);
     expect([...CHAPTERS].sort((a, b) => a - b)).toEqual(CHAPTERS);
     expect(CHAPTERS[CHAPTERS.length - 1]).toBeLessThan(LEVEL_COUNT);
@@ -44,7 +47,9 @@ describe('путешествие', () => {
 
   it('выпущенные уровни не меняются', () => {
     // Изменилась эта строка — изменились уровни, которые люди уже прошли. Так нельзя.
-    expect(createHash('sha256').update(JSON.stringify(LEVEL_DATA)).digest('hex').slice(0, 16)).toBe('2b332b27db92e70c');
+    const print = (data: unknown) => createHash('sha256').update(JSON.stringify(data)).digest('hex').slice(0, 16);
+    expect(print(LEVEL_DATA.slice(0, 30))).toBe('2b332b27db92e70c');
+    expect(print(LEVEL_DATA)).toBe('4054aa76a9f9e10f');
   });
 });
 
@@ -89,6 +94,29 @@ describe('игра по трудностям', () => {
       expect(tierSize(tier)).toBeGreaterThan(tierSize(tier - 1));
       expect(tierLimit(tier)).toBeLessThanOrEqual(tierLimit(tier - 1));
     }
+  });
+});
+
+describe('задача дня', () => {
+  const days = Array.from({ length: 366 }, (_, i) => new Date(Date.UTC(2026, 11, 1 + i)).toISOString().slice(0, 10));
+
+  it('год задач: каждая очищается, в точности повторяется, одинаковых нет', () => {
+    const seen = new Set<string>();
+    days.forEach((day, i) => {
+      expect(isDay(day)).toBe(true);
+      const game = dailyGame(day);
+      expect(game).toEqual(dailyGame(day));
+      expect([game.start.length, game.limit]).toEqual([tierSize(2), tierLimit(2)]);
+      clears(game, freeSolution(2, (i * 37 + 11) % 100));
+      const route = modeRoute({ kind: 'daily', day });
+      if (route) clears(game, route);
+      seen.add(game.start.join(''));
+    });
+    expect(seen.size).toBe(366);
+  });
+
+  it('выпущенная задача не меняется', () => {
+    expect(dailyGame('2026-12-28').start.join('')).toBe('511499796532379857289534451128584514');
   });
 });
 
