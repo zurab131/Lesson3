@@ -7,7 +7,22 @@ const SOURCES={
  dam:[{ru:'Институт Вейцмана, 2025',en:'Weizmann Institute, 2025'},'https://wis-wander.weizmann.ac.il/node/12286'],
  tax:[{ru:'The Times of Israel, 2025',en:'The Times of Israel, 2025'},'https://www.timesofisrael.com/biblical-tax-notice-1st-ever-assyrian-inscription-found-near-jerusalems-temple-mount/'],
  enoch:[{ru:'Исследование в PLOS One, 2025',en:'Study in PLOS One, 2025'},'https://pubmed.ncbi.nlm.nih.gov/40465545/'],
- stat:[{ru:'Отчёт о переводах Библии за 2025 год',en:'Bible translation report for 2025'},'https://www.die-bibel.ch/wp-content/uploads/2026/05/EN-Translation-Statistics-Report-2025.pdf']};
+ stat:[{ru:'Отчёт о переводах Библии за 2025 год',en:'Bible translation report for 2025'},'https://www.die-bibel.ch/wp-content/uploads/2026/05/EN-Translation-Statistics-Report-2025.pdf'],
+ garden:[{ru:'The Jerusalem Post, 2025',en:'The Jerusalem Post, 2025'},'https://jpost.com/archaeology/archaeology-around-the-world/article-851319'],
+ press:[{ru:'Журнал Smithsonian, 2025',en:'Smithsonian Magazine, 2025'},'https://www.smithsonianmag.com/smart-news/a-5000-year-old-canaanite-wine-press-has-been-discovered-in-israel-180987669'],
+ josiah:[{ru:'Статья Мегиддской экспедиции, 2025',en:'Megiddo Expedition paper, 2025'},'https://cris.haifa.ac.il/en/publications/josiah-at-megiddo-new-evidence-from-the-field/'],
+ sealing:[{ru:'Проект просеивания земли Храмовой горы, 2025',en:'Temple Mount Sifting Project, 2025'},'https://tmsifting.org/en/2025/07/30/asayahu/'],
+ wall:[{ru:'The Times of Israel, 2025',en:'The Times of Israel, 2025'},'https://www.timesofisrael.com/2100-year-old-mystery-unearthed-with-dismantled-hasmonean-era-wall-in-jerusalem/'],
+ pendant:[{ru:'Live Science, 2025',en:'Live Science, 2025'},'https://www.livescience.com/archaeology/rare-1-300-year-old-medallion-decorated-with-menorahs-found-near-jerusalems-temple-mount'],
+ pyramid:[{ru:'Журнал Archaeology, 2025',en:'Archaeology Magazine, 2025'},'https://archaeology.org/news/2025/03/28/2200-year-old-pyramid-discovered-in-judean-desert/'],
+ tomb:[{ru:'Журнал Archaeology, 2025',en:'Archaeology Magazine, 2025'},'https://archaeology.org/news/2025/02/20/tomb-of-thutmose-ii-discovered-in-egypt/'],
+ fort:[{ru:'Журнал Smithsonian, 2025',en:'Smithsonian Magazine, 2025'},'https://www.smithsonianmag.com/smart-news/archaeologists-discover-3500-year-old-egyptian-military-fortress-in-the-sinai-desert-180987542/'],
+ gate:[{ru:'Arkeonews, 2026',en:'Arkeonews, 2026'},'https://arkeonews.net/ninevehs-shamash-gate-reveals-ashurbanipal-stele-and-two-disasters-2600-years-apart/'],
+ araj:[{ru:'Ynet, 2026',en:'Ynet, 2026'},'https://www.ynetnews.com/environment/article/hyx11jdvjgl'],
+ relief:[{ru:'Гейдельбергский университет, 2025',en:'Heidelberg University, 2025'},'https://www.uni-heidelberg.de/en/newsroom/spectacular-find-in-the-ancient-city-of-nineveh'],
+ fresco:[{ru:'Euronews, 2025',en:'Euronews, 2025'},'https://www.euronews.com/culture/2025/12/12/archaeologists-uncover-rare-roman-style-good-shepherd-fresco-near-iznik'],
+ bread:[{ru:'Aleteia, 2025',en:'Aleteia, 2025'},'https://aleteia.org/2025/10/15/ancient-communion-bread-with-jesus-image-found-in-turkey/'],
+ coin:[{ru:'The Times of Israel, 2025',en:'The Times of Israel, 2025'},'https://www.timesofisrael.com/rare-gold-coin-depicting-hellenic-queen-unearthed-in-jerusalem-dig/']};
 const WORDS={
 ru:{
 people:`АВРААМ|Он ушёл, не зная точно куда|Покинул родную землю по слову Бога. Ему было семьдесят пять лет, когда он вышел из Харрана.|Быт. 12:4
@@ -366,7 +381,51 @@ finds:`СИКОМОРА|Она держала крышу, а рассказал�
 ЕНОХ|Старое имя, которое дали очень новому уму|Библейский патриарх, чьё имя получил ИИ для датировки свитков. Модель определяет возраст рукописей Мёртвого моря по почерку. Часть специалистов относится к ней осторожно.|enoch
 ЕККЛЕСИАСТ|Он всё испытал и вздохнул|Книга, фрагмент которой ИИ отнёс к 300–240 годам до н. э. Раньше этот кумранский фрагмент датировали 175–125 годами до н. э. Новая оценка ещё обсуждается.|enoch
 СВИТОК|Чтобы узнать конец, его надо размотать|Такие рукописи нашли в пещерах у Мёртвого моря. В 2025 году ИИ оценил возраст 135 рукописей. Многие оказались старше, чем считалось.|enoch
-ПЕРЕВОД|То же самое, но совсем другими словами|Благодаря ему полная Библия есть на 795 языках. Ещё на 1815 языках есть Новый Завет. Это данные отчёта за 2025 год.|stat`},
+ПЕРЕВОД|То же самое, но совсем другими словами|Благодаря ему полная Библия есть на 795 языках. Ещё на 1815 языках есть Новый Завет. Это данные отчёта за 2025 год.|stat
+ПЫЛЬЦА|Невидимая мелочь, от которой весной чихают|По ней и по семенам под храмом Гроба Господня нашли следы сада возрастом около 2000 лет.|garden
+САД|О нём написано в Евангелии, а следы нашли под полом|Под храмом Гроба Господня росли оливы и виноград. Место самой гробницы это не доказывает.|garden
+КАРЬЕР|Сначала отсюда брали камень, а потом сюда принесли землю|Так начиналась история места под храмом Гроба Господня: потом здесь были поля и захоронения.|garden
+ДАВИЛЬНЯ|Здесь работали ногами, и было весело|Возле Мегиддо нашли высеченную в скале давильню для винограда. Ей около 5000 лет.|press
+БАРАН|Наклонишь его, и он нальёт|Возле Мегиддо нашли ритуальный сосуд в виде этого животного. Ему около 3300 лет.|press
+МЕГИДДО|Город, рядом с которым ждут последней битвы|Рядом с ним в 2025 году показали одну из древнейших давилен страны.|press
+НАЕМНИК|Сражается, но война не его|Греческую посуду в Мегиддо связывают с такими воинами на службе у Египта.|josiah
+ГАРНИЗОН|Гости, которых никто не звал и которые не уходят|Египетская посуда в Мегиддо говорит о войске времён царя Иосии. О самой битве учёные спорят.|josiah
+ГЛИНА|Мягкая, пока не запомнит навсегда|На кусочке этого материала сохранилось имя: Йедаия, сын Асаии. Ему около 2600 лет.|sealing
+ОТПЕЧАТОК|Подпись, которую ставят не думая|На древней глиняной печати из земли с Храмовой горы остался след пальца.|sealing
+ОСАДА|Никто не входит и никто не выходит|С одной из них, во II веке до н. э., могут быть связаны разобранные стены Иерусалима.|wall
+МУЗЕЙ|Старое здесь самое свежее|Готовя новое крыло у Башни Давида, нашли более 40 метров стены времён Хасмонеев.|wall
+МЕНОРА|Семь ветвей, но не дерево|Её изображение нашли на подвеске возрастом около 1300 лет рядом с Храмовой горой.|pendant
+СВИНЕЦ|Тяжёлый и некрасивый, а его носили на шее|Из него почти целиком отлита редкая подвеска, найденная в Иерусалиме.|pendant
+АМУЛЕТ|Носят не для красоты, а на всякий случай|Возможно, им и была свинцовая подвеска с менорой из Иерусалима.|pendant
+ПИРАМИДА|Её ждут в Египте, а она нашлась у Мёртвого моря|Каменному сооружению в Иудейской пустыне около 2200 лет. Его назначение ещё обсуждают.|pyramid
+ПАПИРУС|Рос у реки, а стал письмом|Его обрывки с греческим текстом нашли у пирамиды в Иудейской пустыне.|pyramid
+НАЛОГ|Его не любят уже тысячи лет|По одной из версий, пирамида в Иудейской пустыне была постом его сборщиков.|pyramid
+ГРОБНИЦА|Её построили для царя, а царя там не оказалось|В 2025 году объявили о находке усыпальницы Тутмоса II. Его мумию нашли ещё в XIX веке.|tomb
+ТУТМОС|Имя фараона, который ждал археологов дольше Тутанхамона|О находке усыпальницы второго царя с этим именем объявили в 2025 году.|tomb
+МУМИЯ|Молчит, зато отлично сохранилась|Эту часть истории Тутмоса II нашли в 1881 году, задолго до его усыпальницы.|tomb
+КРЕПОСТЬ|Большой дом, где гостям не рады|На севере Синая нашли египетское укрепление на древней дороге в Ханаан.|fort
+ТЕСТО|Его замесили и не успели испечь, а оно стало камнем|Окаменевшее нашли рядом с печами в египетском укреплении на Синае.|fort
+СТЕЛА|Царский камень, который разбили нарочно|Осколки такого памятника Ашшурбанипала лежали в воротах Шамаша в Ниневии.|gate
+НАКОНЕЧНИК|Летит первым и остаётся последним|Бронзовые и железные нашли в воротах Ниневии, павшей в 612 году до н. э.|gate
+СКЕЛЕТ|Он есть у каждого, но показывать не принято|Останки погибших нашли в воротах Ниневии, в слое пожара.|gate
+ВИФСАИДА|Город рыбаков, который сам долго не могли поймать|Раскопщики Эль-Араджа считают, что нашли его. С ними согласны не все.|araj
+ГРУЗИЛО|Тонет само, чтобы кто-то поужинал|Множество таких рыбацких предметов нашли в Эль-Арадже у Галилейского моря.|araj
+БАЗИЛИКА|Стоит на том, что было раньше|В Эль-Арадже под византийской церковью нашли постройку I века.|araj
+РЕЛЬЕФ|Картина, которую можно прочесть пальцами|В Ниневии нашли каменную плиту весом около 12 тонн с царём и богами.|relief
+ДВОРЕЦ|Комнат много, а хозяин один|В Северном, в Ниневии, археологи раскопали тронный зал с огромной плитой.|relief
+АШШУРБАНИПАЛ|Царь с самым трудным именем для этой игры|Правитель Ассирии. На плите из Ниневии он стоит между богами.|relief
+ФРЕСКА|Рисовать надо быстро, пока стена не высохла|Возле Изника нашли редкое изображение Иисуса как доброго пастыря. Оно сделано в III веке.|fresco
+ТОГА|Римский костюм без единой пуговицы|В ней Иисус изображён в гробнице III века возле Изника.|fresco
+НИКЕЯ|Город, где договорились, во что верить|Сегодня это Изник. В 2025 году отметили 1700 лет собора, который здесь прошёл.|fresco
+БУХАНКА|Самая чёрствая в мире, ей больше тысячи лет|Одна из пяти найденных в Турции несёт образ Христа и греческую надпись.|bread
+УГОЛЬ|Огонь его создал и этим всё сохранил|В него превратился хлеб VII–VIII веков, найденный в Турции, и поэтому уцелел.|bread
+МОНЕТА|Два лица, а веры ей больше, чем иным людям|В Иерусалиме нашли крошечную золотую с портретом египетской царицы.|coin
+БЕРЕНИКА|Царица, которая потерялась в Иерусалиме на 2200 лет|Её портрет нашли на золотой монете при просеивании земли в Городе Давида.|coin
+ЧЕРНИЛА|Их смыли, а они всё равно проговорились|По их невидимым следам прочли пропавшие страницы Codex H.|codex
+АФОН|Гора, где в монастырской мастерской исчезла книга|В монастыре Великая Лавра в XIII веке разобрали Codex H.|codex
+ГЛАВА|Кусок книги, который удобно закончить перед сном|Codex H показал, что послания Павла в древности делили совсем не так, как теперь.|codex
+ЗАСУХА|Беда, которую видно по небу без облаков|Плотину у Силоама связывают с временем, когда её сменяли внезапные паводки.|dam
+ПОЧЕРК|По нему узнают врача и древнего писца|ИИ «Енох» по нему оценивает возраст свитков Мёртвого моря.|enoch`},
 en:{
 people:`ABRAHAM|He left without knowing quite where he was going|He was seventy-five when he set out from Haran at God's word.|Genesis 12:4
 JOSEPH|Dreams brought him both trouble and glory|His brothers sold him for twenty pieces of silver. He later governed Egypt and saved his family from famine.|Genesis 37:28
@@ -724,4 +783,48 @@ CHARIOT|Not much use without horses|An officer linked to it is named on an Assyr
 ENOCH|A very old name given to a very new mind|The patriarch whose name was given to an AI that dates the Dead Sea Scrolls by handwriting. Some experts are cautious about it.|enoch
 ECCLESIASTES|He tried everything, then sighed|An AI dated a fragment of this book to 300–240 BCE. Earlier estimates said 175–125 BCE, and the new date is still debated.|enoch
 SCROLL|To reach the end, you have to unroll it|Such manuscripts were found in caves by the Dead Sea. In 2025 an AI estimated the age of 135 of them, and many seem older than thought.|enoch
-TRANSLATION|Exactly the same thing in completely different words|Thanks to it, the full Bible exists in 795 languages and the New Testament in 1,815 more, by the 2025 report.|stat`}};
+TRANSLATION|Exactly the same thing in completely different words|Thanks to it, the full Bible exists in 795 languages and the New Testament in 1,815 more, by the 2025 report.|stat
+POLLEN|Invisible dust that remembers a garden|With seeds, it revealed traces of a garden about 2,000 years old under the Church of the Holy Sepulchre.|garden
+GARDEN|A Gospel mentions it, and traces turned up under a floor|Olives and grapes once grew under the Church of the Holy Sepulchre. This does not prove where the tomb was.|garden
+QUARRY|First they took stone out, then they brought soil in|This is how the site under the Church of the Holy Sepulchre began, before fields and burials.|garden
+WINEPRESS|People worked here with their feet|A rock-cut one about 5,000 years old was found near Megiddo.|press
+RAM|Tip it forward and it pours|A ritual vessel shaped like this animal, about 3,300 years old, was found near Megiddo.|press
+MEGIDDO|The last battle is expected near this city|One of the country's oldest winepresses was presented near it in 2025.|press
+MERCENARY|He fights, but the war is not his|Greek pottery at Megiddo is linked to such soldiers in Egypt's service.|josiah
+GARRISON|Guests nobody invited who will not leave|Egyptian pottery at Megiddo points to troops there in King Josiah's time. The battle itself is debated.|josiah
+CLAY|Soft until it remembers forever|A small lump of it kept a name for about 2,600 years: Yedayah, son of Asayahu.|sealing
+FINGERPRINT|A signature you leave without thinking|One survived on an ancient clay sealing found in soil from the Temple Mount.|sealing
+SIEGE|Nobody gets in and nobody gets out|One in the second century BCE may explain why a Jerusalem wall was taken down.|wall
+MUSEUM|The old is the latest news here|While one prepared a new wing at the Tower of David, some 40 meters of Hasmonean wall came to light.|wall
+MENORAH|Seven branches, but not a tree|One decorates a pendant about 1,300 years old found near the Temple Mount.|pendant
+LEAD|Heavy and dull, yet someone wore it around the neck|A rare pendant found in Jerusalem is made almost entirely of it.|pendant
+AMULET|Worn not for beauty but just in case|The lead menorah pendant from Jerusalem may have been one.|pendant
+PYRAMID|You expect it in Egypt, not by the Dead Sea|A stone structure of this shape in the Judean Desert is about 2,200 years old. Its purpose is debated.|pyramid
+PAPYRUS|It grew by a river and became a letter|Pieces with Greek writing were found by the pyramid in the Judean Desert.|pyramid
+TAX|Unpopular for thousands of years|One theory says the pyramid in the Judean Desert was a post for its collectors.|pyramid
+TOMB|Built for a king, but the king was not at home|The one of Thutmose II was announced in 2025. His mummy had been found back in 1881.|tomb
+THUTMOSE|A pharaoh who kept archaeologists waiting longer than Tutankhamun|The tomb of the second king of this name was announced in 2025.|tomb
+MUMMY|Says nothing but is very well preserved|That of Thutmose II was found in 1881, long before his tomb.|tomb
+FORTRESS|A big house that does not welcome guests|An Egyptian one was found in North Sinai on the ancient road to Canaan.|fort
+DOUGH|Kneaded, never baked, and now hard as stone|A fossilized piece was found near the ovens of an Egyptian fort in Sinai.|fort
+STELE|A royal stone, broken on purpose|Pieces of one showing Ashurbanipal lay in the Shamash Gate at Nineveh.|gate
+ARROWHEAD|First to arrive and last to remain|Bronze and iron ones were found in a gate of Nineveh, which fell in 612 BCE.|gate
+SKELETON|Everyone has one, but few show it|Remains of the dead were found in a gate of Nineveh, in a burnt layer.|gate
+BETHSAIDA|A fishing town that was hard to catch|The team digging at el-Araj believes this is it. Not everyone agrees.|araj
+SINKER|It goes down so that someone can have dinner|Many of these fishing weights were found at el-Araj by the Sea of Galilee.|araj
+BASILICA|It stands on what came before|At el-Araj a first-century structure lies under a Byzantine one.|araj
+RELIEF|A picture you could read with your fingers|A stone slab of about 12 tons found at Nineveh shows a king with gods.|relief
+PALACE|Many rooms, one owner|In the North one at Nineveh, archaeologists found a giant slab in the throne room.|relief
+ASHURBANIPAL|A king with a name made for this game|The ruler of Assyria. On a slab from Nineveh he stands between gods.|relief
+FRESCO|Paint quickly, before the wall dries|A rare one of Jesus as the Good Shepherd was found near Iznik. It is from the third century.|fresco
+TOGA|A Roman suit without a single button|Jesus wears one in a painting from a third-century tomb near Iznik.|fresco
+NICAEA|A city where they agreed on what to believe|Today it is Iznik. The 1,700th anniversary of its council was marked in 2025.|fresco
+LOAF|The stalest in the world, over a thousand years old|One of five found in Turkey bears an image of Christ and a Greek inscription.|bread
+CHARCOAL|Made by fire, and saved by it too|Bread from the 7th or 8th century turned into it in Turkey, and so survived.|bread
+COIN|Two faces, yet everybody trusts it|A tiny gold one with a portrait of an Egyptian queen was found in Jerusalem.|coin
+BERENICE|A queen lost in Jerusalem for 2,200 years|Her portrait turned up on a gold coin while soil was sifted in the City of David.|coin
+INK|Gone from sight, but it still told the story|Invisible traces of it let scholars read lost pages of Codex H.|codex
+ATHOS|A mountain where a book vanished in a monastery|Codex H was taken apart at the Great Lavra Monastery there in the 13th century.|codex
+CHAPTER|A piece of a book to finish before bed|Codex H shows that Paul's letters were once divided quite differently.|codex
+DROUGHT|Trouble written in a cloudless sky|The Siloam Dam is linked to a time of it, broken by flash floods.|dam
+HANDWRITING|It gives away doctors and ancient scribes|The AI called Enoch uses it to estimate the age of the Dead Sea Scrolls.|enoch`}};
