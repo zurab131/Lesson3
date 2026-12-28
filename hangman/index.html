@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ru"><head><meta charset="utf-8">
 <title>Виселица</title>
-<meta name="claude:search" content="Классическая детская игра «Виселица» на листке в клетку, на русском языке. Игрок получает туманное объяснение, называет буквы или слово целиком, а за каждую ошибку ручкой дорисовывается одна палочка. Слова взяты из Библии и недавних археологических находок, можно загадать своё слово другу. Другие названия: hangman, балда, угадай слово по буквам.">
+<meta name="claude:search" content="Классическая детская игра «Виселица» на листке в клетку, на русском и английском языках. Игрок получает туманное объяснение, называет буквы или слово целиком, а за каждую ошибку ручкой дорисовывается одна палочка. Слова взяты из Библии и недавних археологических находок, можно загадать своё слово другу. Classic pen-and-paper Hangman with Bible words in English and Russian. Другие названия: балда, угадай слово по буквам.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Golos+Text:wght@400;600&display=swap">
 <style>
@@ -21,6 +21,7 @@ h1,h2,#clue{font-family:Caveat,"Segoe Print",cursive;font-weight:700;margin:0;li
 h1{font-size:46px;color:var(--ink)}h2{font-size:36px}
 #clue{font-size:clamp(28px,3.4vw,36px);text-wrap:balance}
 p{margin:0}
+#top{justify-content:space-between}#langs{display:flex}#langs button{padding:6px 12px}#langs button+button{margin-left:-2px}#langs [aria-pressed=true]{background:var(--ink);color:var(--on)}
 #cat{flex:1;max-width:280px;text-overflow:ellipsis}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 button,select,input{font:600 16px "Golos Text",system-ui,sans-serif;min-height:44px;border-radius:4px;border:2px solid var(--ink);padding:6px 14px;color:var(--ink);background:var(--paper)}
@@ -30,9 +31,9 @@ button:disabled{cursor:default}
 :focus-visible{outline:3px solid var(--red);outline-offset:2px}
 #wrap{container-type:inline-size}
 #word{display:grid}
-#word span{aspect-ratio:1;min-height:0;overflow:hidden;display:grid;place-items:center;border:2px solid var(--ink);margin-right:-2px;background:var(--paper);color:var(--ink);font:700 clamp(19px,8cqi,38px)/1 Caveat,"Segoe Print",cursive}
+#word span{aspect-ratio:1;min-height:0;overflow:hidden;display:grid;place-items:center;border:2px solid var(--ink);margin-right:-2px;background:var(--paper);color:var(--ink);font:700 min(38px,75cqi / var(--n))/1 Caveat,"Segoe Print",cursive}
 #word .missed{color:var(--red)}
-#keys{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:5px}
+#keys{display:grid;grid-template-columns:repeat(var(--cols,8),minmax(0,1fr));gap:5px}
 #keys button{padding:0;font-size:18px;border-width:1px}
 #keys .hit{background:var(--ink);color:var(--on)}
 #keys .miss{color:var(--red);border-color:var(--grid);text-decoration:line-through 2px}
@@ -67,33 +68,46 @@ dialog form{display:grid;gap:12px}dialog input{width:100%}
 <path pathLength="1" d="M205 146Q221 164 240 184"/>
 </svg></div>
 <section id="play">
-<h1>Виселица</h1>
-<div class="row"><select id="cat" aria-label="Какие слова"></select><button id="own">Загадать другу</button></div>
+<div class="row" id="top"><h1 id="h1">Виселица</h1><div id="langs" role="group" aria-label="Язык / Language"><button data-lang="ru" lang="ru">Русский</button><button data-lang="en" lang="en">English</button></div></div>
+<div class="row"><select id="cat"></select><button id="own"></button></div>
 <p id="clue"></p>
 <div id="wrap"><div id="word" role="img"></div></div>
 <p id="left" aria-live="polite"></p>
 <div id="keys"></div>
-<form id="say" class="row"><input id="guess" aria-label="Слово целиком" placeholder="Знаю слово целиком" autocomplete="off" maxlength="16"><button class="main">Назвать</button></form>
-<div id="end" hidden><h2 id="endh" tabindex="-1"></h2><p id="fact"></p><p id="src"></p><button class="main" id="next">Следующее слово</button></div>
+<form id="say" class="row"><input id="guess" autocomplete="off" maxlength="16"><button class="main" id="saybtn"></button></form>
+<div id="end" hidden><h2 id="endh" tabindex="-1"></h2><p id="fact"></p><p id="src"></p><button class="main" id="next"></button></div>
 <p id="stats"></p>
 </section>
 </main>
-<dialog id="dlg" aria-labelledby="dlgh"><form id="form"><h2 id="dlgh">Загадайте слово</h2><p>Впишите слово, пока друг не смотрит, и передайте ему экран.</p>
-<label>Слово, 3–16 русских букв<input id="ownword" autocomplete="off" maxlength="16"></label>
-<label>Туманное объяснение<input id="ownclue" autocomplete="off" maxlength="120"></label>
-<p id="err" role="alert"></p><div class="row"><button class="main">Начать</button><button type="button" id="cancel">Отмена</button></div></form></dialog>
+<dialog id="dlg" aria-labelledby="dlgh"><form id="form"><h2 id="dlgh"></h2><p id="dlgp"></p>
+<label><span id="lword"></span><input id="ownword" autocomplete="off" maxlength="16"></label>
+<label><span id="lclue"></span><input id="ownclue" autocomplete="off" maxlength="120"></label>
+<p id="err" role="alert"></p><div class="row"><button class="main" id="go"></button><button type="button" id="cancel"></button></div></form></dialog>
 <script>{
-const $=i=>document.getElementById(i),ABC='АБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ';
-const CATS={things:'Предметы и образы',names:'Имена и места',finds:'Находки 2025–2026'};
+const $=i=>document.getElementById(i),ABCS={ru:'АБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ',en:'ABCDEFGHIJKLMNOPQRSTUVWXYZ'};
+const forms=(n,a,b,c)=>n%10===1&&n%100!==11?a:n%10>1&&n%10<5&&(n%100<10||n%100>20)?b:c;
+const T={
+ ru:{h1:'Виселица',all:'Все библейские слова',cats:{things:'Предметы и образы',names:'Имена и места',finds:'Находки 2025–2026'},catl:'Какие слова',own:'Загадать другу',ph:'Знаю слово целиком',say:'Назвать',next:'Следующее слово',
+  q:s=>`«${s}»`,empty:'пусто',draw:'Рисунок виселицы',
+  left:(len,n,bad)=>`${len} ${forms(len,'буква','буквы','букв')}. `+(n===1?'Осталась последняя палочка!':`До проигрыша ${n} ${forms(n,'палочка','палочки','палочек')}.`)+(bad.length?` Не подошло: ${bad.join(', ')}.`:''),
+  won:m=>`Угадано за ${m} ${forms(m,'ход','хода','ходов')}!`,lost:'Человечек дорисован, вы проиграли',was:w=>`Загаданное слово: ${w}.`,src:'Источник: ',
+  stats:s=>`Угадано: ${s.won}. Проиграно: ${s.lost}. Подряд: ${s.run}, рекорд: ${s.best}.`,
+  dlgh:'Загадайте слово',dlgp:'Впишите слово, пока друг не смотрит, и передайте ему экран. Слово может быть русским или английским.',lword:'Слово, 3–16 букв',lclue:'Туманное объяснение',go:'Начать',cancel:'Отмена',err:'Нужно одно слово из 3–16 букв, только русских или только английских, без пробелов.',noclue:'Догадайся сам'},
+ en:{h1:'Hangman',all:'All Bible words',cats:{things:'Things and images',names:'Names and places',finds:'Finds of 2025–2026'},catl:'Which words',own:'Set for a friend',ph:'I know the whole word',say:'Guess',next:'Next word',
+  q:s=>`“${s}”`,empty:'blank',draw:'Hangman drawing',
+  left:(len,n,bad)=>`${len} letters. `+(n===1?'One last stroke left!':`${n} strokes until you lose.`)+(bad.length?` Not it: ${bad.join(', ')}.`:''),
+  won:m=>`Solved in ${m} ${m===1?'move':'moves'}!`,lost:'The man is drawn, you lose',was:w=>`The word was ${w}.`,src:'Source: ',
+  stats:s=>`Solved: ${s.won}. Lost: ${s.lost}. In a row: ${s.run}, best: ${s.best}.`,
+  dlgh:'Set a word',dlgp:'Type a word while your friend looks away, then hand over the screen. It can be English or Russian.',lword:'Word, 3–16 letters',lclue:'A foggy clue',go:'Start',cancel:'Cancel',err:'Use one word of 3–16 letters, all English or all Russian, with no spaces.',noclue:'Work it out yourself'}};
 const S={
- beams:['Тель-Авивский университет, 2026','https://english.tau.ac.il/node/3967'],
- codex:['Университет Глазго, 2026','https://www.gla.ac.uk/news/headline_1263245_en.html'],
- dam:['Институт Вейцмана, 2025','https://wis-wander.weizmann.ac.il/node/12286'],
- tax:['The Times of Israel, 2025','https://www.timesofisrael.com/biblical-tax-notice-1st-ever-assyrian-inscription-found-near-jerusalems-temple-mount/'],
- enoch:['Исследование в PLOS One, 2025','https://pubmed.ncbi.nlm.nih.gov/40465545/'],
- stat:['Отчёт о переводах Библии за 2025 год','https://www.die-bibel.ch/wp-content/uploads/2026/05/EN-Translation-Statistics-Report-2025.pdf']};
+ beams:[{ru:'Тель-Авивский университет, 2026',en:'Tel Aviv University, 2026'},'https://english.tau.ac.il/node/3967'],
+ codex:[{ru:'Университет Глазго, 2026',en:'University of Glasgow, 2026'},'https://www.gla.ac.uk/news/headline_1263245_en.html'],
+ dam:[{ru:'Институт Вейцмана, 2025',en:'Weizmann Institute, 2025'},'https://wis-wander.weizmann.ac.il/node/12286'],
+ tax:[{ru:'The Times of Israel, 2025',en:'The Times of Israel, 2025'},'https://www.timesofisrael.com/biblical-tax-notice-1st-ever-assyrian-inscription-found-near-jerusalems-temple-mount/'],
+ enoch:[{ru:'Исследование в PLOS One, 2025',en:'Study in PLOS One, 2025'},'https://pubmed.ncbi.nlm.nih.gov/40465545/'],
+ stat:[{ru:'Отчёт о переводах Библии за 2025 год',en:'Bible translation report for 2025'},'https://www.die-bibel.ch/wp-content/uploads/2026/05/EN-Translation-Statistics-Report-2025.pdf']};
 // слово | туманное объяснение | разгадка | место в Библии или ключ источника
-const DATA={
+const DATA={ru:{
 names:`АВРААМ|Он ушёл, не зная точно куда|Покинул родную землю по слову Бога. Ему было семьдесят пять лет, когда он вышел из Харрана.|Быт. 12:4
 ИОСИФ|Сны довели его и до беды, и до славы|Братья продали его за двадцать сребреников. Позже он стал правителем Египта и спас семью от голода.|Быт. 37:28
 МОИСЕЙ|Его спасла вода, и он спас через воду|Вывел народ из Египта. Младенцем его нашла в корзинке у реки дочь фараона.|Исх. 2:5–10
@@ -145,63 +159,125 @@ finds:`СИКОМОРА|Она держала крышу, а рассказал�
 ЕНОХ|Старое имя, которое дали очень новому уму|Библейский патриарх, чьё имя получил ИИ для датировки свитков. Модель определяет возраст рукописей Мёртвого моря по почерку. Часть специалистов относится к ней осторожно.|enoch
 ЕККЛЕСИАСТ|Он всё испытал и вздохнул|Книга, фрагмент которой ИИ отнёс к 300–240 годам до н. э.. Раньше этот кумранский фрагмент датировали 175–125 годами до н. э. Новая оценка ещё обсуждается.|enoch
 СВИТОК|Чтобы узнать конец, его надо размотать|Такие рукописи нашли в пещерах у Мёртвого моря. В 2025 году ИИ оценил возраст 135 рукописей. Многие оказались старше, чем считалось.|enoch
-ПЕРЕВОД|То же самое, но совсем другими словами|Благодаря ему полная Библия есть на 795 языках. Ещё на 1815 языках есть Новый Завет. Это данные отчёта за 2025 год.|stat`};
-const ALL=Object.entries(DATA).flatMap(([c,t])=>t.split('\n').map(l=>{const [w,q,f,r]=l.split('|');return {w,q,f,r,c}}));
+ПЕРЕВОД|То же самое, но совсем другими словами|Благодаря ему полная Библия есть на 795 языках. Ещё на 1815 языках есть Новый Завет. Это данные отчёта за 2025 год.|stat`},
+en:{
+things:`ARK|Everyone wondered why it was built so far from water|A vessel three hundred cubits long. Noah built it of gopher wood.|Genesis 6:14–15
+RAINBOW|A promise you can see but never touch|The sign of the covenant after the flood. It was set in the cloud between God and the earth.|Genesis 9:13
+DOVE|It came home with good news in its mouth|It brought Noah an olive leaf. A raven had been sent out before it.|Genesis 8:7–11
+MANNA|No use saving it, tomorrow brings more|Food in the wilderness. It tasted like wafers made with honey.|Exodus 16:31
+TABLETS|Heavy reading that was once smashed|The stones that bore the commandments. Moses broke the first pair when he saw the golden calf.|Exodus 32:19
+LOCUSTS|They came with the wind and left nothing|The eighth plague of Egypt. An east wind brought them and a west wind took them away.|Exodus 10:13–19
+SLING|A simple thing that made big and small equal|The shepherd's weapon against a giant. David chose five smooth stones from the brook for it.|1 Samuel 17:40
+MYRRH|An odd present for a baby|One of the gifts of the wise men. The other two were gold and frankincense.|Matthew 2:11
+LEAVES|The very first fashion grew on a tree|Adam and Eve sewed fig leaves together to cover themselves.|Genesis 3:7
+PSALMS|You can read them, but they were meant to be sung|The Bible's book of songs and prayers. It holds 150 of them.|Book of Psalms
+PARABLE|It talks about one thing and means another|A short story with a hidden meaning. Jesus told one about a sower.|Matthew 13:3
+GRAPES|Proof so heavy it took two to carry it|The spies brought a cluster from Canaan, carried on a pole between two men.|Numbers 13:23`,
+names:`ABRAHAM|He left without knowing quite where he was going|He was seventy-five when he set out from Haran at God's word.|Genesis 12:4
+JOSEPH|Dreams brought him both trouble and glory|His brothers sold him for twenty pieces of silver. He later governed Egypt and saved his family from famine.|Genesis 37:28
+MOSES|Water saved him, and he saved others through water|He led the people out of Egypt. As a baby he was found in a basket by Pharaoh's daughter.|Exodus 2:5–10
+METHUSELAH|He was never in a hurry|He lived longer than anyone else named in the Bible: 969 years.|Genesis 5:27
+GIDEON|The fewer men he had left, the better|He won with three hundred men. They carried trumpets, empty jars and torches inside the jars.|Judges 7:16
+SAMSON|He should have stayed away from the barber|His strength was tied to his hair. Delilah got the secret out of him.|Judges 16:17–19
+DEBORAH|People came to her shade for an answer|A prophet and judge of Israel. She held court under a palm tree.|Judges 4:4–5
+DAVID|Small, but he hit the mark|The shepherd who became king. He struck Goliath with a stone from a sling.|1 Samuel 17:49–50
+SOLOMON|He could ask for anything and chose something invisible|He asked God for an understanding heart to judge the people.|1 Kings 3:9
+JONAH|He sailed the wrong way and still arrived|He spent three days inside a great fish after running from his errand to Nineveh.|Jonah 1:17
+DANIEL|A quiet night in dangerous company|He came out of the lions' den unharmed. He was thrown in for praying against the king's decree.|Daniel 6:16–22
+ESTHER|She walked in uninvited, and it saved many|The queen who risked her life for her people. Going to the king uncalled could mean death.|Esther 4:11–16
+MORDECAI|An enemy planned him a great height, and he got great honor|Haman built a gallows for him, but he left the king in purple and a great golden crown.|Esther 8:15
+NEBUCHADNEZZAR|He had a dream that no one could explain|The king of Babylon who dreamed of a statue. Daniel told him what it meant.|Daniel 2:31–45
+ZACCHAEUS|To see better, he had to get taller|He climbed a tree to see Jesus. He was a chief tax collector in Jericho, and short.|Luke 19:1–4
+LAZARUS|He was called after everyone had said goodbye|He came out of the tomb on the fourth day. He was the brother of Martha and Mary.|John 11:39–44
+BETHLEHEM|A little place with a very bright sign above it|The town where Jesus was born. King David came from here too.|Matthew 2:1
+JERICHO|Here a loud noise was stronger than stone|Its walls fell after the trumpets sounded. On the seventh day the city was circled seven times.|Joshua 6:14–20
+BABEL|They aimed higher and stopped understanding each other|The city of the unfinished tower. Its name is linked to the confusion of languages.|Genesis 11:9
+NINEVEH|They expected the end but changed their minds in time|The city that repented after Jonah preached. Everyone fasted, from the greatest to the least.|Jonah 3:5
+NAZARETH|Nobody expected anything good from it|The town in Galilee where Mary heard the angel and Jesus grew up.|Luke 1:26
+GOLGOTHA|Not a high place, yet the whole world remembers it|The name means the place of a skull. Jesus was crucified here.|Matthew 27:33
+ARARAT|A strange place to park a ship|The mountains where the ark came to rest, in the seventh month.|Genesis 8:4
+SINAI|He went up empty-handed and came down with a load|The mountain where the commandments were given. Moses stayed there forty days and forty nights.|Exodus 24:16–18
+JORDAN|People stepped in as one person and stepped out as another|The river of baptism. John baptized Jesus in it.|Matthew 3:13
+GETHSEMANE|One stayed awake, the others could not|The place of prayer on the night of the arrest. The disciples fell asleep.|Matthew 26:36–40
+DAMASCUS|On the way there, a man lost his sight and began to see|Saul met a light on the road to this city. He was blind for three days.|Acts 9:3–9
+SODOM|When leaving, do not look back|The city Lot fled. The angels took him and his family by the hand.|Genesis 19:16`,
+finds:`SYCAMORE|It held up a roof and ended up telling of a fire|The wood of beams burned in Jerusalem in 586 BCE. The charred find was announced in July 2026 and is linked to the Babylonian destruction.|beams
+PLASTER|Nobody notices it, yet it saved what mattered|It melted in the fire and covered ancient beams in the City of David, preserving them for 2,600 years.|beams
+CODEX|Taken apart long ago, put back together centuries later|A handwritten book. In 2026 scholars recovered 42 lost pages of Codex H, a sixth-century copy of Paul's letters.|codex
+LETTERS|The people they were sent to are gone, yet they are still read|The recovered pages of Codex H include the earliest known chapter lists for the letters of Paul.|codex
+MORTAR|It keeps things together, and it kept a date|Plant remains in it dated Jerusalem's Siloam Dam to 805–795 BCE. King Joash or his son Amaziah may have built it.|dam
+SILOAM|Sent here to wash, he saw everything clearly|A pool in Jerusalem where a man born blind gained his sight (John 9:7). The dam beside it is about 2,800 years old.|dam
+CUNEIFORM|Little wedges that can talk|The writing on the first Assyrian inscription found in Jerusalem. The 2.5 cm piece mentions a late payment.|tax
+CHARIOT|Not much use without horses|An officer linked to it is named on an Assyrian sherd about 2,700 years old. A link to Hezekiah's revolt is possible, but no king's name survives.|tax
+ENOCH|A very old name given to a very new mind|The patriarch whose name was given to an AI that dates the Dead Sea Scrolls by handwriting. Some experts are cautious about it.|enoch
+ECCLESIASTES|He tried everything, then sighed|An AI dated a fragment of this book to 300–240 BCE. Earlier estimates said 175–125 BCE, and the new date is still debated.|enoch
+SCROLL|To reach the end, you have to unroll it|Such manuscripts were found in caves by the Dead Sea. In 2025 an AI estimated the age of 135 of them, and many seem older than thought.|enoch
+TRANSLATION|Exactly the same thing in completely different words|Thanks to it, the full Bible exists in 795 languages and the New Testament in 1,815 more, by the 2025 report.|stat`}};
+const ALL={};for(const k in DATA)ALL[k]=Object.entries(DATA[k]).flatMap(([c,t])=>t.split('\n').map(l=>{const [w,q,f,r]=l.split('|');return {w,q,f,r,c}}));
 const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
 const norm=s=>s.trim().toUpperCase().replace(/Ё/g,'Е');
-let st=load('haman-stats',{won:0,lost:0,run:0,best:0}),seen=load('haman-seen',[]),g;
-$('cat').innerHTML='<option value="">Все библейские слова</option>'+Object.entries(CATS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');
-const pc=load('haman-pref',{}).cat;$('cat').value=CATS[pc]?pc:'';
-$('keys').innerHTML=[...ABC].map(l=>`<button data-l="${l}">${l}</button>`).join('');
+const SK={ru:'haman-stats',en:'haman-stats-en'},langOf=w=>/[А-Я]/.test(w)?'ru':'en',hashLang=()=>T[location.hash.slice(1)]?location.hash.slice(1):'';
+const pref=load('haman-pref',{});let lang=hashLang()||(T[pref.lang]?pref.lang:/^(ru|uk|be|kk)/i.test(navigator.language)?'ru':'en'),t=T[lang],st,seen=load('haman-seen',[]),g;
+function ui(){
+ t=T[lang];st=load(SK[lang],{won:0,lost:0,run:0,best:0});document.documentElement.lang=lang;document.title=t.h1;
+ for(const i of['h1','own','next','dlgh','dlgp','lword','lclue','go','cancel'])$(i).textContent=t[i];
+ $('saybtn').textContent=t.say;$('guess').placeholder=t.ph;$('guess').setAttribute('aria-label',t.ph);$('cat').setAttribute('aria-label',t.catl);document.querySelector('#draw svg').setAttribute('aria-label',t.draw);
+ const c=$('cat').value||(T.ru.cats[pref.cat]?pref.cat:'');$('cat').innerHTML=`<option value="">${t.all}</option>`+Object.entries(t.cats).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');$('cat').value=c;
+ for(const b of $('langs').children)b.setAttribute('aria-pressed',b.dataset.lang===lang)}
+const savePref=()=>save('haman-pref',{cat:pref.cat=$('cat').value,lang});
+// Своё слово остаётся на экране, слово из набора меняется вместе с языком
+function setLang(l){if(l===lang)return;lang=l;ui();savePref();if(g.item.c)start();else draw()}
 const parts=[...document.querySelectorAll('#draw svg>*')],MAX=parts.length;
-const forms=(n,a,b,c)=>n%10===1&&n%100!==11?a:n%10>1&&n%10<5&&(n%100<10||n%100>20)?b:c;
 function start(item){
  if(!item){
-  const pool=ALL.filter(x=>!$('cat').value||x.c===$('cat').value);
+  const pool=ALL[lang].filter(x=>!$('cat').value||x.c===$('cat').value);
   let fresh=pool.filter(x=>!seen.includes(x.w));
   if(!fresh.length){seen=seen.filter(w=>!pool.some(x=>x.w===w));fresh=pool.filter(x=>x.w!==g?.item.w)}
   item=fresh[Math.random()*fresh.length|0];seen.push(item.w);save('haman-seen',seen)}
  g={v:2,item,tried:[],words:[],bad:0,over:''};$('guess').value='';draw()}
 function draw(){
- const {item,tried,words,bad,over}=g,W=[...item.w],n=MAX-bad;
+ const {item,tried,words,bad,over}=g,W=[...item.w],n=MAX-bad,abc=langOf(item.w);
  parts.forEach((p,i)=>p.setAttribute('class',i<bad?i===bad-1&&!over?'on new':'on':''));
- $('clue').textContent='«'+item.q+'»';
- $('word').style.gridTemplateColumns=`repeat(${W.length},minmax(0,54px))`;
+ $('clue').textContent=t.q(item.q);
+ if($('keys').dataset.abc!==abc){$('keys').dataset.abc=abc;$('keys').style.setProperty('--cols',abc==='ru'?8:7);$('keys').innerHTML=[...ABCS[abc]].map(l=>`<button data-l="${l}">${l}</button>`).join('')}
+ $("word").style.setProperty("--n",W.length); $('word').style.gridTemplateColumns=`repeat(${W.length},minmax(0,54px))`;
  $('word').replaceChildren(...W.map(l=>{const s=document.createElement('span'),o=tried.includes(l);s.textContent=o||over?l:'';s.className=!o&&over==='lost'?'missed':'';return s}));
- $('word').setAttribute('aria-label',W.map(l=>tried.includes(l)||over?l:'пусто').join(' '));
- $('left').textContent=`${W.length} ${forms(W.length,'буква','буквы','букв')}. `+(n===1?'Осталась последняя палочка!':`До проигрыша ${n} ${forms(n,'палочка','палочки','палочек')}.`)+(words.length?` Не подошло: ${words.join(', ')}.`:'');
- for(const b of $('keys').children){const l=b.dataset.l,t=tried.includes(l);b.disabled=t;b.className=t?(W.includes(l)?'hit':'miss'):''}
+ $('word').setAttribute('aria-label',W.map(l=>tried.includes(l)||over?l:t.empty).join(' '));
+ $('left').textContent=t.left(W.length,n,words);
+ for(const b of $('keys').children){const l=b.dataset.l,o=tried.includes(l);b.disabled=o;b.className=o?(W.includes(l)?'hit':'miss'):''}
  $('keys').hidden=$('left').hidden=$('say').hidden=!!over;$('end').hidden=!over;$('end').className=over;
  if(over){
   const m=tried.length+words.length+(g.whole?1:0);
-  $('endh').textContent=over==='won'?`Угадано за ${m} ${forms(m,'ход','хода','ходов')}!`:'Человечек дорисован, вы проиграли';
-  $('fact').textContent=item.f||`Загаданное слово: ${item.w}.`;
-  const s=S[item.r];$('src').textContent=s?'Источник: ':item.r||'';$('src').hidden=!item.r;
-  if(s){const a=document.createElement('a');a.href=s[1];a.textContent=s[0];a.target='_blank';a.rel='noopener';$('src').append(a)}}
- $('stats').textContent=`Угадано: ${st.won}. Проиграно: ${st.lost}. Подряд: ${st.run}, рекорд: ${st.best}.`}
+  $('endh').textContent=over==='won'?t.won(m):t.lost;
+  $('fact').textContent=item.f||t.was(item.w);
+  const s=S[item.r];$('src').textContent=s?t.src:item.r||'';$('src').hidden=!item.r;
+  if(s){const a=document.createElement('a');a.href=s[1];a.textContent=s[0][lang];a.target='_blank';a.rel='noopener';$('src').append(a)}}
+ $('stats').textContent=t.stats(st)}
 function check(){
  if(g.bad>=MAX)g.over='lost';else if(g.whole||[...g.item.w].every(l=>g.tried.includes(l)))g.over='won';
- if(g.over&&g.item.c){if(g.over==='won'){st.won++;st.best=Math.max(st.best,++st.run)}else{st.lost++;st.run=0}save('haman-stats',st)}
+ if(g.over&&g.item.c){if(g.over==='won'){st.won++;st.best=Math.max(st.best,++st.run)}else{st.lost++;st.run=0}save(SK[lang],st)}
  draw();if(g.over)$('endh').focus({preventScroll:true})}
 function guess(l){if(g.over||g.tried.includes(l))return;g.tried.push(l);if(!g.item.w.includes(l))g.bad++;check()}
 $('keys').onclick=e=>{const l=e.target.dataset.l;if(l)guess(l)};
 $('say').onsubmit=e=>{e.preventDefault();const w=norm($('guess').value);if(!w||g.over)return;
- $('guess').value='';if(w.length===1){if(ABC.includes(w))guess(w);return}
+ $('guess').value='';if(w.length===1){if(ABCS[langOf(g.item.w)].includes(w))guess(w);return}
  if(g.words.includes(w))return;
  if(w===g.item.w)g.whole=true;else{g.words.push(w);g.bad++}check()};
 $('next').onclick=()=>start();
-$('cat').onchange=()=>{save('haman-pref',{cat:$('cat').value});start()};
+$('cat').onchange=()=>{savePref();start()};
+$('langs').onclick=e=>{const l=e.target.dataset.lang;if(l&&l!==lang){location.hash=l;setLang(l)}};
+addEventListener('hashchange',()=>{const l=hashLang();if(l)setLang(l)});
 $('own').onclick=()=>{$('form').reset();$('err').textContent='';$('dlg').showModal()};
 $('cancel').onclick=()=>$('dlg').close();
 $('form').onsubmit=e=>{e.preventDefault();const w=norm($('ownword').value);
- if(!/^[А-Я]{3,16}$/.test(w)){$('err').textContent='Нужно одно слово из 3–16 русских букв, без пробелов.';return}
- const q=$('ownclue').value.trim()||'Догадайся сам';$('dlg').close();$('form').reset();start({w,q})};
-// Буквы работают и в английской раскладке: по положению клавиши
+ if(!/^([А-Я]{3,16}|[A-Z]{3,16})$/.test(w)){$('err').textContent=t.err;return}
+ const q=$('ownclue').value.trim()||t.noclue;$('dlg').close();$('form').reset();start({w,q})};
+// Раскладка не важна: если символ не из алфавита слова, берём положение клавиши
 const POS={KeyQ:'Й',KeyW:'Ц',KeyE:'У',KeyR:'К',KeyT:'Е',KeyY:'Н',KeyU:'Г',KeyI:'Ш',KeyO:'Щ',KeyP:'З',BracketLeft:'Х',BracketRight:'Ъ',KeyA:'Ф',KeyS:'Ы',KeyD:'В',KeyF:'А',KeyG:'П',KeyH:'Р',KeyJ:'О',KeyK:'Л',KeyL:'Д',Semicolon:'Ж',Quote:'Э',KeyZ:'Я',KeyX:'Ч',KeyC:'С',KeyV:'М',KeyB:'И',KeyN:'Т',KeyM:'Ь',Comma:'Б',Period:'Ю'};
 addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey||e.repeat||$('dlg').open||/SELECT|INPUT/.test(e.target.tagName))return;
- const k=norm(e.key),l=k.length===1&&ABC.includes(k)?k:POS[e.code];
+ const k=norm(e.key),a=langOf(g.item.w),l=k.length===1&&ABCS[a].includes(k)?k:a==='ru'?POS[e.code]:/^Key/.test(e.code)?e.code[3]:'';
  if(l)guess(l);else if(e.key==='Enter'&&g.over&&!/BUTTON|A/.test(e.target.tagName)){e.preventDefault();start()}});
-const hot=window.claude?.hot,boot=d=>{if(d?.g?.v===2){g=d.g;draw()}else start()};
+const hot=window.claude?.hot,boot=d=>{ui();if(d?.g?.v===2){g=d.g;draw()}else start()};
 hot?.snapshot?.(()=>({g}));
 hot?.ready?hot.ready(boot):boot(hot?.data);
 }</script></body></html>
