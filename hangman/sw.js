@@ -1,7 +1,7 @@
 // Игра без интернета: при установке сохраняем все файлы.
 // С сетью берём свежую версию, без сети или при медленной сети — сохранённую.
-const CACHE='hangman-v3',WAIT=2500;
-const FILES=['./','words.js','manifest.webmanifest','fonts/fonts.css',
+const CACHE='hangman-v4',WAIT=2500;
+const FILES=['./','words.js','game.js','style.css','manifest.webmanifest','fonts/fonts.css',
  ...['caveat-cyrillic-700','caveat-latin-700','golos-text-cyrillic-400','golos-text-cyrillic-600','golos-text-latin-400','golos-text-latin-600'].map(f=>`fonts/${f}-normal.woff2`),
  'icons/icon-192.png','icons/icon-512.png','icons/apple-touch-icon.png'];
 addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(FILES.map(f=>new Request(f,{cache:'reload'})))).then(()=>skipWaiting())));

@@ -5,9 +5,9 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 : "${BUILD_TOOLS:?}" "${PLATFORM_JAR:?}" "${KEYSTORE:?}" "${KEYSTORE_PASS_FILE:?}"
-CODE=${VERSION_CODE:-1} NAME=${VERSION_NAME:-1.0} OUT=build
+CODE=${VERSION_CODE:-2} NAME=${VERSION_NAME:-1.1} OUT=build
 rm -rf "$OUT"; mkdir -p "$OUT"/{gen,classes,dex,assets}
-cp -r ../hangman/{index.html,words.js,fonts,icons,manifest.webmanifest} "$OUT/assets/"
+cp -r ../hangman/{index.html,style.css,game.js,words.js,fonts,icons,manifest.webmanifest} "$OUT/assets/"
 "$BUILD_TOOLS/aapt2" compile --dir res -o "$OUT/res.zip"
 "$BUILD_TOOLS/aapt2" link -o "$OUT/base.apk" -I "$PLATFORM_JAR" --manifest AndroidManifest.xml --java "$OUT/gen" \
   -A "$OUT/assets" --min-sdk-version 24 --target-sdk-version 34 --version-code "$CODE" --version-name "$NAME" "$OUT/res.zip"

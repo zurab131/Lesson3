@@ -1,0 +1,99 @@
+/* Тетрадный лист, синяя ручка, красный карандаш */
+:root{color-scheme:light dark;--paper:#fff;--grid:#cfe0f3;--ink:#1d3aa0;--text:#18213f;--red:#cc1f3a;--on:#fff;--soft:#eaf1fb;--bar:60px}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--paper:#121c40;--grid:#22305f;--ink:#c3d3ff;--text:#eef2ff;--red:#ff7d8f;--on:#121c40;--soft:#1b2854}}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark;--paper:#121c40;--grid:#22305f;--ink:#c3d3ff;--text:#eef2ff;--red:#ff7d8f;--on:#121c40;--soft:#1b2854}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;color:var(--text);font:16px/1.5 "Golos Text",system-ui,sans-serif;background:var(--paper);display:flex;padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
+main{flex:1;height:100%;overflow:hidden auto;background:linear-gradient(var(--grid) 1px,transparent 1px) 0 0/24px 24px,linear-gradient(90deg,var(--grid) 1px,transparent 1px) 0 0/24px 24px var(--paper)}
+h1,h2,#clue{font-family:Caveat,"Segoe Print",cursive;font-weight:700;margin:0;line-height:1.05}
+h1{font-size:44px;color:var(--ink)}h2{font-size:32px}
+p{margin:0}
+svg.i{width:26px;height:26px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+button,select,input{font:600 16px "Golos Text",system-ui,sans-serif;min-height:44px;border-radius:6px;border:2px solid var(--ink);padding:6px 14px;color:var(--ink);background:var(--paper);touch-action:manipulation}
+button{cursor:pointer;-webkit-tap-highlight-color:transparent}button:disabled{cursor:default}
+button.main{background:var(--ink);color:var(--on)}
+button.icon{padding:0;width:44px;display:grid;place-items:center;flex:none}
+button:active:enabled{transform:translateY(1px)}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.row{display:flex;gap:8px;align-items:center}
+.card{background:var(--paper);border:2px solid var(--ink);border-radius:8px;padding:18px}
+/* Вкладки */
+#tabs{display:flex;background:var(--paper);z-index:1}
+#tabs button{border:0;background:none;color:var(--text);display:grid;justify-items:center;align-content:center;gap:2px;font-size:13px;line-height:1.2;padding:4px 2px}
+#tabs button span{display:grid;place-items:center;width:52px;height:30px;border-radius:15px}
+#tabs [aria-current=page]{color:var(--ink)}#tabs [aria-current=page] span{background:var(--ink);color:var(--on)}
+/* Игра */
+#v-game{display:grid;gap:10px 32px;max-width:1160px;min-height:100%;margin:auto;padding:24px;align-content:center;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);grid-template-areas:"head head" "draw clue" "draw play";grid-template-rows:auto auto auto}
+header{grid-area:head;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.tools{display:flex;gap:8px}
+#lang{font-size:14px}
+#draw{grid-area:draw;display:grid;place-items:center;border-right:2px solid var(--red);padding-right:24px}
+#draw svg{width:100%;height:min(66vh,540px)}
+#draw path,#draw circle,.step path,.step circle{fill:none;stroke:var(--ink);stroke-width:6;stroke-linecap:round;stroke-linejoin:round}
+#draw .thin{stroke-width:4}
+.part path,.part circle{stroke-dasharray:1;stroke-dashoffset:1;opacity:0}
+.part.on path,.part.on circle{opacity:1;stroke-dashoffset:0;transition:stroke-dashoffset .45s ease-out}
+#draw .new path,#draw .new circle{stroke:var(--red)}
+#draw .dead,.lost #draw .face{display:none}.lost #draw .dead{display:inline;stroke:var(--red)}
+#free,.won .man{display:none}.won #free{display:inline;animation:hop .5s ease-out}
+@keyframes hop{40%{transform:translateY(-22px)}}
+#clue{grid-area:clue;align-self:end;font-size:clamp(28px,3.4vw,38px);text-wrap:balance}
+#play{grid-area:play;display:grid;gap:10px;align-content:start}
+#wrap{container-type:inline-size}
+#word{display:grid}
+#word span{aspect-ratio:1;min-height:0;overflow:hidden;display:grid;place-items:center;border:2px solid var(--ink);margin-right:-2px;background:var(--paper);color:var(--ink);font:700 28px/1 Caveat,"Segoe Print",cursive;font-size:min(38px,75cqi / var(--n))}
+#word .missed{color:var(--red)}#word .pop{animation:pop .3s}
+@keyframes pop{from{color:transparent;transform:scale(1.15)}}
+#keys{display:grid;grid-template-columns:repeat(var(--cols,8),minmax(0,1fr));gap:5px}
+#keys button{padding:0;font-size:18px;border-width:1px}
+#keys .hit{background:var(--ink);color:var(--on)}
+#keys .miss{color:var(--red);border-color:var(--grid);text-decoration:line-through 2px}
+#say{display:flex;gap:8px}#guess{flex:1;width:100%}
+#end{display:grid;gap:12px;justify-items:start}#endh{outline:0}.lost #endh{color:var(--red)}a{color:var(--ink)}
+@media(hover:hover){button:not(.main):hover:enabled{background:var(--soft)}#keys .hit:hover{background:var(--ink)}button.main:hover{text-decoration:underline}}
+/* Остальные вкладки */
+.page{max-width:860px;margin:auto;padding:24px;display:grid;gap:16px}
+#cats,#awards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+#cats button{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;align-items:center;text-align:start;padding:14px;color:var(--text)}
+#cats svg.i{width:38px;height:38px;grid-row:span 2;color:var(--ink)}
+#cats small,#awards small{font-weight:400;font-size:14px}
+#cats i{grid-column:1/-1;height:8px;border:1px solid var(--ink);border-radius:4px;overflow:hidden;margin-top:6px}#cats i b{display:block;height:100%;background:var(--ink)}
+#cats [aria-pressed=true]{outline:3px solid var(--red);outline-offset:-1px}
+label{display:grid;gap:6px;font-weight:600}label input{flex:1;width:100%}
+#form{display:grid;gap:14px;justify-items:stretch}#err{color:var(--red)}#err:empty{display:none}
+#nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px}
+#nums div{background:var(--paper);border:2px solid var(--ink);border-radius:8px;padding:12px 14px;display:grid;grid-template-columns:1fr auto;align-items:center;font-size:14px}
+#nums b{font:700 42px/1 Caveat,cursive;color:var(--ink)}#nums span{grid-column:1/-1}#nums svg{color:var(--red)}
+#awards div{display:grid;grid-template-columns:auto 1fr;gap:0 12px;align-items:center;background:var(--paper);border:2px dashed var(--ink);border-radius:8px;padding:12px}
+#awards svg{grid-row:span 2;width:34px;height:34px;opacity:.55}#awards .got{border-style:solid;background:var(--soft)}#awards .got svg{color:var(--red);opacity:1}
+#log{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+#log li{display:flex;gap:10px;align-items:center;background:var(--paper);border-bottom:1px solid var(--ink);padding:8px 4px}#log .bad svg{color:var(--red)}#log .good svg{color:var(--ink)}
+#rules,#dlgb ol{margin:0;padding-inline-start:22px;display:grid;gap:6px}
+#rules{background:var(--paper)}
+#steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(84px,1fr));gap:8px}
+.step{background:var(--paper);border:1px solid var(--ink);border-radius:6px;text-align:center;font-size:13px;padding:6px;margin:0}.step svg{width:100%;height:84px}.step path,.step circle{stroke-width:9}.step .part:not(.on){display:none}.step .part *{opacity:1;stroke-dashoffset:0}.step .last *{stroke:var(--red)}.step .dead{display:none}
+#sets{display:grid;padding:4px 16px}
+#sets>*{display:flex;align-items:center;gap:12px;min-height:60px;border:0;border-bottom:1px solid var(--grid);border-radius:0;padding:8px 0;color:var(--text);background:none;text-align:start;font-weight:600}#sets>:last-child{border:0}
+#sets svg.i{color:var(--ink)}#sets .g{flex:1 0 auto;max-width:calc(100% - 110px)}#sets select{flex:0 1 auto}
+.sw{width:50px;height:28px;border-radius:14px;border:2px solid var(--ink);padding:2px;flex:none}.sw::after{content:"";display:block;width:20px;height:20px;border-radius:50%;background:var(--ink);transition:transform .15s}
+[aria-checked=true] .sw{background:var(--ink)}[aria-checked=true] .sw::after{background:var(--on);transform:translateX(22px)}
+dialog{border:2px solid var(--ink);border-radius:8px;background:var(--paper);color:var(--text);padding:24px;width:min(420px,calc(100% - 32px))}
+dialog[open]{display:grid;gap:14px}dialog::backdrop{background:#0a1230a0}
+@media(min-width:700px){#tabs{flex-direction:column;justify-content:center;gap:10px;width:96px;border-right:2px solid var(--ink)}#tabs button{min-height:64px}}
+@media(max-width:699px){
+ body{flex-direction:column-reverse}
+ #tabs{flex:none;border-top:2px solid var(--ink);padding-bottom:env(safe-area-inset-bottom)}#tabs button{flex:1;height:var(--bar);border-radius:0}
+ main{height:auto;min-height:0}
+ h1{font-size:36px}h2{font-size:30px}
+ #v-game{padding:8px 16px 12px;gap:8px 14px;align-content:start;grid-template-columns:minmax(0,38%) minmax(0,1fr);grid-template-areas:"head head" "draw clue" "play play"}
+ #draw{padding:0 8px 0 0}#draw svg{height:clamp(128px,23vh,230px)}
+ #clue{align-self:center;font-size:clamp(23px,6.6vw,28px)}
+ #play{gap:8px}#left{font-size:15px}
+ .page{padding:14px 16px 24px}
+ #cats,#awards{grid-template-columns:minmax(0,1fr)}
+ #nums{grid-template-columns:1fr 1fr}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}

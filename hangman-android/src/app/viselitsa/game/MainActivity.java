@@ -74,6 +74,13 @@ public class MainActivity extends Activity {
         return "text/plain";
     }
 
+    /** «Назад» возвращает на прошлую вкладку, а с первой закрывает игру. */
+    @Override
+    public void onBackPressed() {
+        if (web.canGoBack()) web.goBack();
+        else super.onBackPressed();
+    }
+
     @Override
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);

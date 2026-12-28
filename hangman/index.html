@@ -1,219 +1,45 @@
 <!DOCTYPE html>
 <html lang="ru"><head><meta charset="utf-8">
 <title>Виселица</title>
-<meta name="claude:search" content="Классическая детская игра «Виселица» на листке в клетку, на русском и английском языках. Игрок получает туманное объяснение, называет буквы или слово целиком, а за каждую ошибку ручкой дорисовывается одна палочка. Слова взяты из Библии и недавних археологических находок, можно загадать своё слово другу. Classic pen-and-paper Hangman with Bible words in English and Russian. Другие названия: балда, угадай слово по буквам.">
+<meta name="claude:search" content="Классическая игра «Виселица» на листке в клетку, на русском и английском языках. Игрок по туманному объяснению угадывает слово по буквам, а за каждую ошибку ручкой дорисовывается виселица с человечком. Вкладки: игра, темы, вдвоём, успехи с наградами, правила и настройки. Слова из Библии и недавних археологических находок. Classic pen-and-paper Hangman with Bible words in English and Russian.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#121c40" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Виселица">
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icons/icon-192.png"><link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<link rel="stylesheet" href="fonts/fonts.css">
-<style>
-/* Запасные цвета для старых браузеров без light-dark() */
-:root{color-scheme:light dark;--paper:#fff;--grid:#cfe0f3;--ink:#1d3aa0;--text:#18213f;--red:#cc1f3a;--on:#fff}
-@media(prefers-color-scheme:dark){:root{--paper:#121c40;--grid:#22305f;--ink:#c3d3ff;--text:#eef2ff;--red:#ff7d8f;--on:#121c40}}
-@supports(color:light-dark(#000,#fff)){:root{--paper:light-dark(#fff,#121c40);--grid:light-dark(#cfe0f3,#22305f);--ink:light-dark(#1d3aa0,#c3d3ff);--text:light-dark(#18213f,#eef2ff);--red:light-dark(#cc1f3a,#ff7d8f);--on:light-dark(#fff,#121c40)}}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
-*{box-sizing:border-box;min-width:0}
-html,body{height:100%}
-body{margin:0;color:var(--text);font:16px/1.5 "Golos Text",system-ui,sans-serif;overflow-x:clip;background:linear-gradient(var(--grid) 1px,transparent 1px) 0 0/24px 24px,linear-gradient(90deg,var(--grid) 1px,transparent 1px) 0 0/24px 24px var(--paper)}
-body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
-main{min-height:100%;max-width:1160px;margin:auto;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr)}
-#draw{display:grid;place-items:center;padding:24px;border-right:2px solid var(--red)}
-#draw svg{width:100%;height:min(76vh,600px)}
-#draw path,#draw circle{fill:none;stroke:var(--ink);stroke-width:6;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1;stroke-dashoffset:1;opacity:0}
-#draw .on{opacity:1;stroke-dashoffset:0;transition:stroke-dashoffset .5s ease-out}
-#draw .new{stroke:var(--red)}
-#play{padding:24px clamp(16px,3vw,44px);display:flex;flex-direction:column;gap:14px;justify-content:center}
-h1,h2,#clue{font-family:Caveat,"Segoe Print",cursive;font-weight:700;margin:0;line-height:1.05}
-h1{font-size:46px;color:var(--ink)}h2{font-size:36px}
-#clue{font-size:clamp(28px,3.4vw,36px);text-wrap:balance}
-p{margin:0}
-#top{justify-content:space-between}#langs{display:flex}#langs button{padding:6px 12px}#langs button+button{margin-left:-2px}#langs [aria-pressed=true]{background:var(--ink);color:var(--on)}
-#cat{flex:1;max-width:280px;text-overflow:ellipsis}
-.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-button,select,input{font:600 16px "Golos Text",system-ui,sans-serif;min-height:44px;border-radius:4px;border:2px solid var(--ink);padding:6px 14px;color:var(--ink);background:var(--paper)}
-button{cursor:pointer}button:hover:enabled{background:var(--grid)}
-button.main,button.main:hover:enabled{background:var(--ink);color:var(--on)}button.main:hover{text-decoration:underline}
-button:disabled{cursor:default}
-:focus-visible{outline:3px solid var(--red);outline-offset:2px}
-#wrap{container-type:inline-size}
-#word{display:grid}
-#word span{aspect-ratio:1;min-height:0;overflow:hidden;display:grid;place-items:center;border:2px solid var(--ink);margin-right:-2px;background:var(--paper);color:var(--ink);font:700 min(38px,75cqi / var(--n))/1 Caveat,"Segoe Print",cursive}
-#word .missed{color:var(--red)}
-#keys{display:grid;grid-template-columns:repeat(var(--cols,8),minmax(0,1fr));gap:5px}
-#keys button{padding:0;font-size:18px;border-width:1px}
-#keys .hit{background:var(--ink);color:var(--on)}
-#keys .miss{color:var(--red);border-color:var(--grid);text-decoration:line-through 2px}
-#say{flex-wrap:nowrap}#guess{flex:1;width:100%}#say button{flex:none}
-#end{display:grid;gap:12px;justify-items:start;background:var(--paper);border:2px solid var(--ink);border-radius:4px;padding:18px}
-#endh{outline:0}#end.lost h2{color:var(--red)}
-#end a{color:var(--ink)}
-[hidden]{display:none!important}
-dialog{border:2px solid var(--ink);border-radius:6px;background:var(--paper);color:var(--text);padding:24px;width:min(440px,calc(100% - 32px))}
-dialog::backdrop{background:#0a1230a0}
-dialog form{display:grid;gap:12px}dialog input{width:100%}
-#err{color:var(--red);min-height:1.5em}
-@media(max-width:699px){
- main{grid-template-columns:minmax(0,1fr);align-content:start}
- #draw{padding:8px;border-right:0;border-bottom:2px solid var(--red)}
- #draw svg{height:clamp(150px,23vh,260px)}
- #play{padding:12px 16px;gap:9px;justify-content:start}
- main{position:relative}
- #draw{justify-items:start;padding-left:20px}#draw svg{width:auto;max-width:42%}
- #top{position:absolute;top:10px;right:16px;flex-direction:column;align-items:flex-end;gap:6px}
- button,select,input{touch-action:manipulation}
- #stats{font-size:14px}
- h1{font-size:34px}
-}
-@media(prefers-reduced-motion:reduce){*{transition:none!important}}
-</style></head><body>
+<link rel="stylesheet" href="fonts/fonts.css"><link rel="stylesheet" href="style.css">
+</head><body>
+<nav id="tabs"></nav>
 <main>
-<div id="draw"><svg viewBox="40 10 230 320" role="img" aria-label="Рисунок виселицы">
-<path pathLength="1" d="M72 318Q68 180 71 28"/>
-<path pathLength="1" d="M66 31Q140 27 208 30"/>
-<path pathLength="1" d="M204 31Q206 55 204 76"/>
-<circle pathLength="1" cx="204" cy="101" r="25"/>
-<path pathLength="1" d="M204 127Q207 170 204 212"/>
-<path pathLength="1" d="M204 212Q192 240 176 270"/>
-<path pathLength="1" d="M204 212Q218 240 233 269"/>
-<path pathLength="1" d="M205 146Q188 165 170 186"/>
-<path pathLength="1" d="M205 146Q221 164 240 184"/>
-</svg></div>
-<section id="play">
-<div class="row" id="top"><h1 id="h1">Виселица</h1><div id="langs" role="group" aria-label="Язык / Language"><button data-lang="ru" lang="ru">Русский</button><button data-lang="en" lang="en">English</button></div><button class="main" id="install" hidden></button></div>
-<div class="row"><select id="cat"></select><button id="own"></button></div>
-<p id="clue"></p>
-<div id="wrap"><div id="word" role="img"></div></div>
-<p id="left" aria-live="polite"></p>
-<div id="keys"></div>
-<form id="say" class="row"><input id="guess" autocomplete="off" maxlength="16"><button class="main" id="saybtn"></button></form>
-<div id="end" hidden><h2 id="endh" tabindex="-1"></h2><p id="fact"></p><p id="src"></p><button class="main" id="next"></button></div>
-<p id="stats"></p>
+<section id="v-game" class="view">
+ <header><h1 data-t="h1"></h1><div class="tools"><button class="icon" id="lang"></button><button class="icon" id="hint"></button><button class="icon" id="skip"></button></div></header>
+ <div id="draw"><svg viewBox="28 14 232 316" role="img">
+  <g class="part"><path pathLength="1" d="M72 318Q68 180 71 28"/><path pathLength="1" d="M36 319Q74 314 122 319"/></g>
+  <g class="part"><path pathLength="1" d="M58 31Q140 27 214 30"/><path pathLength="1" d="M72 82Q96 56 122 32"/></g>
+  <g class="part"><path pathLength="1" d="M204 31Q206 52 204 74"/><path class="thin" pathLength="1" d="M196 56L212 53M196 64L212 61"/></g>
+  <g class="part man"><circle pathLength="1" cx="204" cy="101" r="26"/><path class="thin face" pathLength="1" d="M195 96v3M213 96v3M195 113Q204 107 213 113"/><path class="thin dead" pathLength="1" d="M191 93l8 8M199 93l-8 8M209 93l8 8M217 93l-8 8M196 114h16"/></g>
+  <g class="part man"><path pathLength="1" d="M204 128Q207 170 204 212"/></g>
+  <g class="part man"><path pathLength="1" d="M204 212Q192 240 176 268l-9 1"/></g>
+  <g class="part man"><path pathLength="1" d="M204 212Q218 240 233 267l9 1"/></g>
+  <g class="part man"><path pathLength="1" d="M205 146Q188 165 170 186"/></g>
+  <g class="part man"><path pathLength="1" d="M205 146Q221 164 240 184"/></g>
+  <g id="free"><circle cx="190" cy="172" r="26"/><path class="thin" d="M181 167v3M199 167v3M179 181Q190 193 201 181"/><path d="M190 199Q192 230 190 262M190 262Q180 292 170 318M190 262Q202 292 212 318M191 220Q170 206 156 182M191 220Q212 206 226 182"/></g>
+ </svg></div>
+ <p id="clue"></p>
+ <div id="play">
+  <div id="wrap"><div id="word" role="img"></div></div>
+  <p id="left" aria-live="polite"></p>
+  <div id="keys"></div>
+  <form id="say"><input id="guess" autocomplete="off" maxlength="16"><button class="main" data-t="say"></button></form>
+  <div id="end" class="card" hidden><h2 id="endh" tabindex="-1"></h2><p id="fact"></p><p id="src"></p><button class="main" id="next" data-t="next"></button></div>
+ </div>
 </section>
+<section id="v-themes" class="view page" hidden><h1 data-t="themes"></h1><p data-t="themesP"></p><div id="cats"></div></section>
+<section id="v-duo" class="view page" hidden><h1 data-t="duo"></h1><p data-t="duoP"></p>
+ <form id="form" class="card"><label><span data-t="lword"></span><span class="row"><input id="ownword" type="password" autocomplete="off" maxlength="16"><button type="button" class="icon" id="eye"></button></span></label>
+ <label><span data-t="lclue"></span><input id="ownclue" autocomplete="off" maxlength="120"></label><p id="err" role="alert"></p><button class="main" data-t="go"></button></form></section>
+<section id="v-stats" class="view page" hidden><h1 data-t="statsT"></h1><div id="nums"></div><h2 data-t="awards"></h2><div id="awards"></div><h2 data-t="recent"></h2><ul id="log"></ul></section>
+<section id="v-more" class="view page" hidden><h1 data-t="rules"></h1><ol id="rules"></ol><div id="steps"></div><h1 data-t="settings"></h1><div id="sets" class="card"></div></section>
 </main>
-<dialog id="dlg" aria-labelledby="dlgh"><form id="form"><h2 id="dlgh"></h2><p id="dlgp"></p>
-<label><span id="lword"></span><input id="ownword" autocomplete="off" maxlength="16"></label>
-<label><span id="lclue"></span><input id="ownclue" autocomplete="off" maxlength="120"></label>
-<p id="err" role="alert"></p><div class="row"><button class="main" id="go"></button><button type="button" id="cancel"></button></div></form></dialog>
-<dialog id="ios" aria-labelledby="iosh"><h2 id="iosh"></h2><ol id="iosl"></ol><button class="main" id="iosok"></button></dialog>
-<script src="words.js"></script>
-<script>{
-const $=i=>document.getElementById(i),ABCS={ru:'АБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ',en:'ABCDEFGHIJKLMNOPQRSTUVWXYZ'};
-const forms=(n,a,b,c)=>n%10===1&&n%100!==11?a:n%10>1&&n%10<5&&(n%100<10||n%100>20)?b:c;
-const T={
- ru:{h1:'Виселица',all:'Все библейские слова',cats:{people:'Люди',places:'Места',things:'Предметы и понятия',nature:'Животные и растения',finds:'Находки 2025–2026'},catl:'Какие слова',own:'Загадать другу',ph:'Знаю слово целиком',say:'Назвать',next:'Следующее слово',
-  q:s=>`«${s}»`,empty:'пусто',draw:'Рисунок виселицы',
-  left:(len,n,bad)=>`${len} ${forms(len,'буква','буквы','букв')}. `+(n===1?'Осталась последняя палочка!':`До проигрыша ${n} ${forms(n,'палочка','палочки','палочек')}.`)+(bad.length?` Не подошло: ${bad.join(', ')}.`:''),
-  won:m=>`Угадано за ${m} ${forms(m,'ход','хода','ходов')}!`,lost:'Человечек дорисован, вы проиграли',was:w=>`Загаданное слово: ${w}.`,src:'Источник: ',
-  stats:s=>`Угадано: ${s.won}. Проиграно: ${s.lost}. Подряд: ${s.run}, рекорд: ${s.best}.`,
-  fresh:n=>n?`Новых слов в теме: ${n}.`:'Новые слова кончились, возвращаются самые давние.',
-  install:'Установить игру',iosh:'Как установить',iosl:['Нажмите «Поделиться»: квадрат со стрелкой вверх.','Выберите «На экран “Домой”».','Нажмите «Добавить». Иконка появится рядом с другими приложениями.'],iosok:'Понятно',
-  dlgh:'Загадайте слово',dlgp:'Впишите слово, пока друг не смотрит, и передайте ему экран. Слово может быть русским или английским.',lword:'Слово, 3–16 букв',lclue:'Туманное объяснение',go:'Начать',cancel:'Отмена',err:'Нужно одно слово из 3–16 букв, только русских или только английских, без пробелов.',noclue:'Догадайся сам'},
- en:{h1:'Hangman',all:'All Bible words',cats:{people:'People',places:'Places',things:'Things and ideas',nature:'Animals and plants',finds:'Finds of 2025–2026'},catl:'Which words',own:'Set for a friend',ph:'I know the whole word',say:'Guess',next:'Next word',
-  q:s=>`“${s}”`,empty:'blank',draw:'Hangman drawing',
-  left:(len,n,bad)=>`${len} letters. `+(n===1?'One last stroke left!':`${n} strokes until you lose.`)+(bad.length?` Not it: ${bad.join(', ')}.`:''),
-  won:m=>`Solved in ${m} ${m===1?'move':'moves'}!`,lost:'The man is drawn, you lose',was:w=>`The word was ${w}.`,src:'Source: ',
-  stats:s=>`Solved: ${s.won}. Lost: ${s.lost}. In a row: ${s.run}, best: ${s.best}.`,
-  fresh:n=>n?`New words in this set: ${n}.`:'No new words left, the oldest ones are coming back.',
-  install:'Install the game',iosh:'How to install',iosl:['Tap Share: the square with an arrow pointing up.','Choose “Add to Home Screen”.','Tap Add. The icon appears next to your other apps.'],iosok:'Got it',
-  dlgh:'Set a word',dlgp:'Type a word while your friend looks away, then hand over the screen. It can be English or Russian.',lword:'Word, 3–16 letters',lclue:'A foggy clue',go:'Start',cancel:'Cancel',err:'Use one word of 3–16 letters, all English or all Russian, with no spaces.',noclue:'Work it out yourself'}};
-const S=SOURCES;
-const DATA=WORDS;
-const ALL={};for(const k in DATA)ALL[k]=Object.entries(DATA[k]).flatMap(([c,t])=>t.split('\n').map(l=>{const [w,q,f,r]=l.split('|');return {w,q,f,r,c}}));
-const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
-const norm=s=>s.trim().toUpperCase().replace(/Ё/g,'Е');
-const SK={ru:'haman-stats',en:'haman-stats-en'},langOf=w=>/[А-Я]/.test(w)?'ru':'en',hashLang=()=>T[location.hash.slice(1)]?location.hash.slice(1):'';
-const pref=load('haman-pref',{});let lang=hashLang()||(T[pref.lang]?pref.lang:/^(ru|uk|be|kk)/i.test(navigator.language)?'ru':'en'),t=T[lang],st,g;
-// Анализатор слов. Каждое показанное слово вычёркивается вместе со своим переводом.
-// 1) Пока в теме есть новые слова, выпадают только они, в случайном порядке.
-// 2) Когда новых нет, выбор идёт из трети самых давних, поэтому слово отдыхает минимум две трети темы.
-// 3) Слова из той же главы Библии или того же источника не идут подряд (окно в NEAR слов).
-const NEAR=6,TWIN={};
-for(const c in DATA.ru){const [a,b]=['ru','en'].map(l=>ALL[l].filter(x=>x.c===c));if(a.length===b.length)a.forEach((x,i)=>{TWIN[x.w]=b[i].w;TWIN[b[i].w]=x.w})}
-const story=x=>x.r.split(':')[0];
-let hist;
-function mark(w){hist.at[w]=++hist.n;if(TWIN[w])hist.at[TWIN[w]]=hist.n}
-function readHist(){
- const s=load('haman-history',null);
- if(s?.at){hist=s;hist.near??=[]}
- else if(!hist){hist={n:0,at:{},near:[]};for(const w of load('haman-seen',[]))mark(w)}}
-const poolNow=()=>ALL[lang].filter(x=>!$('cat').value||x.c===$('cat').value);
-function pick(pool){
- readHist();
- let c=pool.filter(x=>!hist.at[x.w]);
- if(!c.length)c=[...pool].sort((a,b)=>hist.at[a.w]-hist.at[b.w]).slice(0,Math.ceil(pool.length/3));
- for(let k=NEAR;k>=0;k--){const last=k?hist.near.slice(-k):[],ok=c.filter(x=>!last.includes(story(x)));if(ok.length){c=ok;break}}
- const x=c[Math.random()*c.length|0];
- mark(x.w);hist.near=[...hist.near,story(x)].slice(-NEAR);save('haman-history',hist);return x}
-function ui(){
- t=T[lang];st=load(SK[lang],{won:0,lost:0,run:0,best:0});document.documentElement.lang=lang;document.title=t.h1;
- for(const i of['h1','own','next','dlgh','dlgp','lword','lclue','go','cancel','install','iosh','iosok'])$(i).textContent=t[i];
- $('iosl').innerHTML=t.iosl.map(s=>`<li>${s}</li>`).join('');
- $('saybtn').textContent=t.say;$('guess').placeholder=t.ph;$('guess').setAttribute('aria-label',t.ph);$('cat').setAttribute('aria-label',t.catl);document.querySelector('#draw svg').setAttribute('aria-label',t.draw);
- const c=$('cat').value||(T.ru.cats[pref.cat]?pref.cat:'');$('cat').innerHTML=`<option value="">${t.all}</option>`+Object.entries(t.cats).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');$('cat').value=c;
- for(const b of $('langs').children)b.setAttribute('aria-pressed',b.dataset.lang===lang)}
-const savePref=()=>save('haman-pref',{cat:pref.cat=$('cat').value,lang});
-// Своё слово остаётся на экране, слово из набора меняется вместе с языком
-function setLang(l){if(l===lang)return;lang=l;ui();savePref();if(g.item.c)start();else draw()}
-const parts=[...document.querySelectorAll('#draw svg>*')],MAX=parts.length;
-function start(item){
- item??=pick(poolNow());
- g={v:2,item,tried:[],words:[],bad:0,over:''};$('guess').value='';draw()}
-function draw(){
- const {item,tried,words,bad,over}=g,W=[...item.w],n=MAX-bad,abc=langOf(item.w);
- parts.forEach((p,i)=>p.setAttribute('class',i<bad?i===bad-1&&!over?'on new':'on':''));
- $('clue').textContent=t.q(item.q);
- if($('keys').dataset.abc!==abc){$('keys').dataset.abc=abc;$('keys').style.setProperty('--cols',abc==='ru'?8:7);$('keys').innerHTML=[...ABCS[abc]].map(l=>`<button data-l="${l}">${l}</button>`).join('')}
- $("word").style.setProperty("--n",W.length); $('word').style.gridTemplateColumns=`repeat(${W.length},minmax(0,54px))`;
- $('word').replaceChildren(...W.map(l=>{const s=document.createElement('span'),o=tried.includes(l);s.textContent=o||over?l:'';s.className=!o&&over==='lost'?'missed':'';return s}));
- $('word').setAttribute('aria-label',W.map(l=>tried.includes(l)||over?l:t.empty).join(' '));
- $('left').textContent=t.left(W.length,n,words);
- for(const b of $('keys').children){const l=b.dataset.l,o=tried.includes(l);b.disabled=o;b.className=o?(W.includes(l)?'hit':'miss'):''}
- $('keys').hidden=$('left').hidden=$('say').hidden=!!over;$('end').hidden=!over;$('end').className=over;
- if(over){
-  const m=tried.length+words.length+(g.whole?1:0);
-  $('endh').textContent=over==='won'?t.won(m):t.lost;
-  $('fact').textContent=item.f||t.was(item.w);
-  const s=S[item.r];$('src').textContent=s?t.src:item.r||'';$('src').hidden=!item.r;
-  if(s){const a=document.createElement('a');a.href=s[1];a.textContent=s[0][lang];a.target='_blank';a.rel='noopener';$('src').append(a)}}
- $('stats').textContent=t.stats(st)+' '+t.fresh(poolNow().filter(x=>!hist.at[x.w]).length)}
-function check(){
- if(g.bad>=MAX)g.over='lost';else if(g.whole||[...g.item.w].every(l=>g.tried.includes(l)))g.over='won';
- if(g.over&&g.item.c){if(g.over==='won'){st.won++;st.best=Math.max(st.best,++st.run)}else{st.lost++;st.run=0}save(SK[lang],st)}
- draw();if(g.over)$('endh').focus({preventScroll:true})}
-function guess(l){if(g.over||g.tried.includes(l))return;g.tried.push(l);if(!g.item.w.includes(l))g.bad++;check()}
-$('keys').onclick=e=>{const l=e.target.dataset.l;if(l)guess(l)};
-$('say').onsubmit=e=>{e.preventDefault();const w=norm($('guess').value);if(!w||g.over)return;
- $('guess').value='';if(w.length===1){if(ABCS[langOf(g.item.w)].includes(w))guess(w);return}
- if(g.words.includes(w))return;
- if(w===g.item.w)g.whole=true;else{g.words.push(w);g.bad++}check()};
-$('next').onclick=()=>start();
-$('cat').onchange=()=>{savePref();start()};
-$('langs').onclick=e=>{const l=e.target.dataset.lang;if(l&&l!==lang){location.hash=l;setLang(l)}};
-addEventListener('hashchange',()=>{const l=hashLang();if(l)setLang(l)});
-$('own').onclick=()=>{$('form').reset();$('err').textContent='';$('dlg').showModal()};
-$('cancel').onclick=()=>$('dlg').close();
-$('form').onsubmit=e=>{e.preventDefault();const w=norm($('ownword').value);
- if(!/^([А-Я]{3,16}|[A-Z]{3,16})$/.test(w)){$('err').textContent=t.err;return}
- const q=$('ownclue').value.trim()||t.noclue;$('dlg').close();$('form').reset();start({w,q})};
-// Раскладка не важна: если символ не из алфавита слова, берём положение клавиши
-const POS={KeyQ:'Й',KeyW:'Ц',KeyE:'У',KeyR:'К',KeyT:'Е',KeyY:'Н',KeyU:'Г',KeyI:'Ш',KeyO:'Щ',KeyP:'З',BracketLeft:'Х',BracketRight:'Ъ',KeyA:'Ф',KeyS:'Ы',KeyD:'В',KeyF:'А',KeyG:'П',KeyH:'Р',KeyJ:'О',KeyK:'Л',KeyL:'Д',Semicolon:'Ж',Quote:'Э',KeyZ:'Я',KeyX:'Ч',KeyC:'С',KeyV:'М',KeyB:'И',KeyN:'Т',KeyM:'Ь',Comma:'Б',Period:'Ю'};
-addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey||e.repeat||document.querySelector('dialog[open]')||/SELECT|INPUT/.test(e.target.tagName))return;
- const k=norm(e.key),a=langOf(g.item.w),l=k.length===1&&ABCS[a].includes(k)?k:a==='ru'?POS[e.code]:/^Key/.test(e.code)?e.code[3]:'';
- if(l)guess(l);else if(e.key==='Enter'&&g.over&&!/BUTTON|A/.test(e.target.tagName)){e.preventDefault();start()}});
-// Установка: только на собственном адресе (https или localhost), не внутри чужой страницы и не из файла
-const site=window.top===window&&window.isSecureContext&&/^http/.test(location.protocol)&&!window.claude;
-const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone;
-if(site&&'serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
-let offer;
-addEventListener('beforeinstallprompt',e=>{e.preventDefault();offer=e;$('install').hidden=false});
-addEventListener('appinstalled',()=>{offer=null;$('install').hidden=true});
-const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1;
-if(site&&ios&&!standalone)$('install').hidden=false;
-$('install').onclick=async()=>{if(!offer){$('ios').showModal();return}
- offer.prompt();await offer.userChoice;offer=null;$('install').hidden=true};
-$('iosok').onclick=()=>$('ios').close();
-const hot=window.claude?.hot,boot=d=>{ui();readHist();if(d?.g?.v===2){g=d.g;draw()}else start()};
-hot?.snapshot?.(()=>({g}));
-hot?.ready?hot.ready(boot):boot(hot?.data);
-}</script></body></html>
+<dialog id="dlg" aria-labelledby="dlgh"><h2 id="dlgh"></h2><div id="dlgb"></div><div class="row"><button class="main" id="yes"></button><button id="no"></button></div></dialog>
+<script src="words.js"></script><script src="game.js"></script>
+</body></html>

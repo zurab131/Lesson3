@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Разрешений нет: игра целиком внутри приложения и в интернет не выходит -->
+<!-- Интернет не нужен: игра целиком внутри приложения. Единственное разрешение — вибрация, телефон о нём не спрашивает -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.viselitsa.game">
+    <uses-permission android:name="android.permission.VIBRATE"/>
     <application android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:theme="@style/App"
         android:allowBackup="true" android:isGame="true" android:supportsRtl="false">
         <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize"
