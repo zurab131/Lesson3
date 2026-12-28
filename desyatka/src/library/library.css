@@ -1,0 +1,20 @@
+/* Витрина GRIDMORO. Цвета берёт из переменных --lib-*, которые задаёт сама игра. */
+.library-lead { margin-bottom: 14px; text-align: center; font-size: 1.125rem; line-height: 1.35; }
+.library-shelf { display: grid; align-items: start;  grid-template-columns: repeat(auto-fit, minmax(max(33.3%, 6.6rem), 1fr)); margin-bottom: 22px; }
+.library-item { min-width: 0; padding: 6px 0 4px; color: var(--lib-ink, #183630); }
+.library-icon { display: block; width: 76%; max-width: 112px; margin: 0 auto; border-radius: 23%; box-shadow: 0 5px 10px rgba(0, 0, 0, 0.28); }
+/* Доска полки: у соседних иконок она сливается в одну. */
+.library-item span { display: block; padding-top: 18px; font-size: 1rem; font-weight: 700; line-height: 1.2; background: linear-gradient(var(--lib-board, #b98a56) 7px, var(--lib-board-edge, #8c6238) 7px, var(--lib-board-edge, #8c6238) 11px, transparent 11px); }
+.library-card { display: flex; flex-wrap: wrap; align-items: center; margin-bottom: 14px; padding: 12px; border-radius: 18px; background: var(--lib-card, #fffaf0); color: var(--lib-ink, #183630); box-shadow: 0 0 0 1px var(--lib-line, #ded9cb); }
+.library-card.chosen { box-shadow: 0 0 0 3px var(--lib-accent, #f38465); }
+.library-shot { flex: none; width: 36%; max-width: 150px; margin-right: 14px; border-radius: 10px; }
+.library-words { flex: 1 1 0; min-width: 0; }
+.library-card h2 { font-size: 1.375rem; line-height: 1.2; outline: none; overflow-wrap: break-word; }
+.library-card p { margin-top: 4px; font-size: 1.0625rem; line-height: 1.35; }
+.library-label { display: inline-block; margin-top: 10px; padding: 5px 12px; border-radius: 999px; border: 2px solid var(--lib-line, #ded9cb); font-size: 1rem; font-weight: 700; }
+.library-card.here .library-label { border-color: var(--lib-accent, #f38465); }
+.library-card > button { width: 100%; margin-top: 12px; }
+.library-card .library-hint { font-size: 1rem; opacity: 0.86; }
+.library-note:empty { display: none; }
+.library-mini { display: inline-flex; }
+.library-mini img { display: block; width: 30px; height: 30px; margin-right: 6px; border-radius: 23%; }

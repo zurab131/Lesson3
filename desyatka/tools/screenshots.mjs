@@ -127,7 +127,7 @@ async function shots(theme, locale) {
   await page.locator('.panel .primary').tap();
   await shot('9-result');
   await page.locator('.bar .icon-button').first().tap();
-  await page.locator('.menu .button', { hasText: /GRIDMORO/ }).tap();
+  await page.locator('.menu .button', { hasText: /Наши игры|Our games/ }).tap();
   await shot('10-library');
   await page.locator('.bar .icon-button').first().tap();
   await page.locator('.menu .button', { hasText: /^(Как играть|How to play)/ }).tap();

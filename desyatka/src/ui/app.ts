@@ -2,8 +2,8 @@ import { homeScene } from '../art/desk';
 import { dictionaries, fill, formatDay, formatTime, modeName, resolveLanguage, type Strings } from '../i18n';
 import { LEVEL_COUNT, PICTURE_SIZE, TIER_COUNT, tierLimit, tierSize, type Mode } from '../levels';
 import { localDay, utcDay } from '../levels/days';
-import { MANIFEST } from '../library/manifest';
-import { shelf } from '../library/shelf';
+import type { Catalog } from '../library/catalog';
+import { libraryIcons, libraryView } from '../library/view';
 import type { Cue, Feedback } from '../platform/feedback';
 import { TRACKS } from '../platform/music';
 import type { Lifecycle } from '../platform/lifecycle';
@@ -36,6 +36,7 @@ import { clear, h } from './dom';
 import { GameScreen, type Ending } from './game-screen';
 import { digit, icon, useSoftIcons } from './icons';
 import { journeyMap } from './journey';
+import { logoSvg } from './brand';
 import { showSplash } from './splash';
 
 export interface AppPlatform {
@@ -43,6 +44,8 @@ export interface AppPlatform {
   feedback: Feedback;
   lifecycle: Lifecycle;
   clock: Clock;
+  /** Какие игры стоят на полке «Наши игры». */
+  catalog: Catalog;
   /** Число и время по часам телефона. */
   now(): Date;
   createId(): string;
@@ -52,10 +55,12 @@ export interface AppPlatform {
 type Toggle = 'sound' | 'vibration' | 'showTimer' | 'highlight' | 'reduceMotion';
 /** Сколько секунд длится пробная реклама. */
 const AD_SECONDS = 5;
-type Screen = 'home' | 'tiers' | 'levels' | 'daily' | 'album' | 'medals' | 'library' | 'game';
+type Screen = 'home' | 'tiers' | 'levels' | 'daily' | 'album' | 'medals' | 'library-page' | 'game';
 
 /** Номер этой игры в каталоге серии. */
-const GAME_ID = 'G004';
+const GAME_ID = 'g004';
+/** В сборке для магазина — false: игры с отметкой «Скоро» исчезнут с полки. */
+const TEST_BUILD = true;
 
 export class DesyatkaApp {
   private readonly writer: QueuedWriter;
@@ -240,7 +245,7 @@ export class DesyatkaApp {
         button(t.play, () => this.showTiers(), this.free.last === null ? '' : t.tiers[this.free.last]),
         h('div', { class: 'menu-row' }, button(t.album, () => this.showAlbum(), '', 'quiet'), button(t.medals, () => this.showMedals(), '', 'quiet')),
         h('div', { class: 'menu-row' }, button(t.settings, () => this.openSettings(), '', 'quiet'), button(t.help, () => this.openHelp(), '', 'quiet')),
-        button(t.library, () => this.showLibrary(), '', 'quiet'),
+        h('button', { class: 'button quiet shelf-button', onclick: () => this.showLibrary() }, t.library, libraryIcons(this.shelf)),
       ),
     );
     this.show('home', h('main', { class: 'screen home' }, cover));
@@ -414,28 +419,28 @@ export class DesyatkaApp {
     );
   }
 
-  /** Полка других игр серии, канон R01. Партию не трогает. */
+  private get shelf() {
+    return { catalog: this.platform.catalog, current: GAME_ID, store: 'android', testBuild: TEST_BUILD } as const;
+  }
+
+  /** Общая полка GRIDMORO, канон R01. Партию не трогает. */
   private showLibrary(): void {
-    const t = this.text;
-    this.show(
-      'library',
-      h(
-        'main',
-        { class: 'screen page' },
-        h(
-          'div',
-          { class: 'bar' },
-          h('button', { class: 'icon-button', 'aria-label': t.back, onclick: () => this.showHome() }, icon('back')),
-          h('h1', {}, t.library),
-          h('span', { class: 'tally' }),
-        ),
-        h(
-          'div',
-          { class: 'scroll' },
-          h('p', { class: 'hint' }, t.libraryHint),
-          ...shelf(MANIFEST, { current: GAME_ID, language: this.language, store: 'android', labels: { here: t.here, soon: t.soon, open: t.openStore } }),
-        ),
-      ),
+    const { settings } = this;
+    const logo = h('div', { class: 'library-logo', role: 'img', 'aria-label': 'GRIDMORO' });
+    // Знак собран нашим кодом из постоянных чисел.
+    logo.innerHTML = logoSvg(settings.theme === 'dark');
+    this.page(
+      'library-page',
+      this.text.library,
+      '',
+      logo,
+      libraryView({
+        ...this.shelf,
+        language: this.language,
+        still: this.isCalm,
+        button: 'button primary',
+        open: (url) => void window.open(url, '_blank'),
+      }),
     );
   }
 
@@ -758,7 +763,7 @@ export class DesyatkaApp {
       this.showLevels();
     } else if (this.screen === 'tiers') {
       this.showTiers();
-    } else if (this.screen === 'library') {
+    } else if (this.screen === 'library-page') {
       this.showLibrary();
     } else if (this.screen === 'home') {
       this.showHome();

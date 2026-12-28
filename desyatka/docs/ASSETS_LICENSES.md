@@ -9,6 +9,7 @@
 | Волна и «10» из блёсток | `src/ui/effects.ts` |
 | 20 картин и медали | `src/art/pictures.ts`, `src/art/medals.ts`, нарисованы кодом для этой игры |
 | Три мелодии | `src/platform/music.ts`, написаны кодом для этой игры |
+| Значки и снимки пяти игр на полке | `src/library/assets/`, общий эталон GRIDMORO, каталог 3 |
 | Сигналы | `src/platform/feedback.ts`, звуковых файлов нет |
 | 30 уровней и 500 полей | `tools/make-levels.ts` |
 | Значки игр на полке | `src/library/icons.ts`. Сапёр, Шарики и Судоку — временные рисунки, не настоящие значки этих игр |
@@ -18,8 +19,7 @@
 
 | Компонент | Лицензия |
 |---|---|
-| Шрифт Unbounded 600, заголовки (`@fontsource/unbounded` 6.0.0, лежит внутри APK) | SIL OFL 1.1 |
-| Шрифт Manrope на заставке и контуры его цифр и букв | SIL OFL 1.1 |
+| Шрифт Manrope: заголовки, заставка, контуры цифр и букв (`@fontsource/manrope` 6.0.0, лежит внутри APK) | SIL OFL 1.1 |
 | Шрифт Inter | SIL OFL 1.1 |
 | Capacitor core, android 9.2.1; app, preferences 9.0.3; haptics 9.0.0 | MIT |
 | Библиотеки AndroidX (`android/variables.gradle`) | Apache 2.0 |

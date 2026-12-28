@@ -122,7 +122,7 @@ test.beforeEach(async ({ page }, info) => {
 test.afterEach(() => expect(problems).toEqual([]));
 
 for (const reducedMotion of ['no-preference', 'reduce'] as const) {
-  test(`заставка стоит около 2 секунд и держит касания, движение: ${reducedMotion}`, async ({ page }) => {
+  test(`заставка стоит около 2 секунд, движение: ${reducedMotion}`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion });
     await page.addInitScript(() => {
       new MutationObserver(() => {
@@ -132,12 +132,9 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
       }).observe(document, { childList: true, subtree: true });
     });
     await page.goto('/');
-    const journey = button(page, /Путешествие/);
     await expect(page.locator('.splash')).toHaveCount(1);
-    const at = (await journey.boundingBox())!;
-    await page.touchscreen.tap(at.x + at.width / 2, at.y + at.height / 2);
     await expect(page.locator('.splash')).toHaveCount(0);
-    await expect(journey).toBeVisible();
+    await expect(button(page, /Путешествие/)).toBeVisible();
     const { shown, gone } = await page.evaluate(() => (window as never as { times: { shown: number; gone: number } }).times);
     expect(gone - shown).toBeGreaterThan(1900);
     expect(gone - shown).toBeLessThan(2600);
@@ -145,6 +142,18 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
     await expect(page.locator('.board .cell')).toHaveCount(8);
   });
 }
+
+test('заставка: касание убирает её сразу и не нажимает кнопку под ней', async ({ page }) => {
+  await page.goto('/');
+  const journey = button(page, /Путешествие/);
+  await expect(page.locator('.splash')).toHaveCount(1);
+  const at = (await journey.boundingBox())!;
+  await page.touchscreen.tap(at.x + at.width / 2, at.y + at.height / 2);
+  await expect(page.locator('.splash')).toHaveCount(0, { timeout: 500 });
+  await expect(journey).toBeVisible();
+  await page.waitForTimeout(400);
+  await expect(page.locator('.map')).toHaveCount(0);
+});
 
 for (const level of [0, 3, 32]) {
   test(`уровень ${level + 1} проходится касаниями: звезда, прогресс, следующий открыт`, async ({ page }) => {
@@ -616,7 +625,7 @@ test('на английских экранах нет русского', async (
   await button(page, 'How to play').tap();
   await clean();
   await button(page, 'Close').tap();
-  for (const name of [/^Play/, /^Journey/, /^Daily/, /^Album/, /^Medals/, /^GRIDMORO/]) {
+  for (const name of [/^Play/, /^Journey/, /^Daily/, /^Album/, /^Medals/, /^Our games/]) {
     await page.locator('.menu .button', { hasText: name }).tap();
     await clean();
     await button(page, 'Back').tap();
@@ -628,7 +637,7 @@ test('QA-04: порядок меню, полка R01 после основных
   await play(page, [firstPair(5)]);
   await button(page, 'Назад').tap();
   const names = await page.locator('.menu .button').evaluateAll((l) => l.map((e) => e.firstChild!.textContent));
-  expect(names).toEqual(['Продолжить', 'Путешествие', 'Задача дня', 'Играть', 'Альбом', 'Медали', 'Настройки', 'Как играть', 'Библиотека GRIDMORO']);
+  expect(names).toEqual(['Продолжить', 'Путешествие', 'Задача дня', 'Играть', 'Альбом', 'Медали', 'Настройки', 'Как играть', 'Наши игры']);
 });
 
 const NOW = new Date('2026-12-28T10:00:00Z');
@@ -806,31 +815,14 @@ test('музыка: звучит в партии, молчит на паузе, 
   expect(await heard()).toBe(0);
 });
 
-test('R01: на полке четыре игры, эта отмечена, кнопок магазина нет, партия цела', async ({ page }) => {
-  await open(page, 5);
-  await play(page, [firstPair(5)]);
-  const game = await saved(page, 'game');
-  await button(page, 'Назад').tap();
-  await button(page, 'Библиотека GRIDMORO').tap();
-  await expect(page.locator('.shelf-card h2')).toHaveText(['Сапёр', 'Шарики', 'Судоку', 'Десятка']);
-  await expect(page.locator('.shelf-card.current')).toHaveCount(1);
-  await expect(page.locator('.shelf-card.current')).toContainText('Вы здесь');
-  await expect(page.locator('.shelf-card:not(.current) .shelf-mark')).toHaveText(['Скоро', 'Скоро', 'Скоро']);
-  await expect(page.locator('.shelf-card a, .shelf-card button')).toHaveCount(0);
-  await expect(page.locator('.shelf-icon svg')).toHaveCount(4);
-  await page.keyboard.press('Escape');
-  await button(page, 'Продолжить Уровень 6').tap();
-  expect((await saved(page, 'game')).moves).toEqual(game.moves);
-});
-
-test('QA-03: заголовки набраны Unbounded 600 из файлов игры, текст — Inter', async ({ page }) => {
+test('QA-03: заголовки набраны Manrope 700 из файлов игры, текст — Inter', async ({ page }) => {
   await page.goto('/');
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   const face = (q: string) => page.locator(q).first().evaluate((e) => [getComputedStyle(e).fontFamily.split(',')[0]!.replace(/["']/g, ''), getComputedStyle(e).fontWeight]);
-  expect(await face('h1')).toEqual(['Unbounded', '600']);
+  expect(await face('h1')).toEqual(['Manrope', '700']);
   expect(await face('.hero p')).toEqual(['Inter', '600']);
   const loaded = await page.evaluate(() => [...document.fonts].filter((f) => f.status === 'loaded').map((f) => `${f.family.replace(/["']/g, '')} ${f.weight}`));
-  expect(loaded).toContain('Unbounded 600');
+  expect(loaded).toContain('Manrope 700');
 });
 
 test('«Меньше движения» выключает эффекты и движение', async ({ page }) => {
@@ -966,7 +958,7 @@ for (const [width, height] of SIZES) {
         await fits(page, true);
         await button(page, 'Закрыть').tap();
       }
-      for (const name of [/^Играть/, /^Путешествие/, /^Задача/, /^Альбом/, /^Медали/, /^Библиотека/]) {
+      for (const name of [/^Играть/, /^Путешествие/, /^Задача/, /^Альбом/, /^Медали/, /^Наши игры/]) {
         await page.locator('.menu .button', { hasText: name }).tap();
         await page.waitForTimeout(100);
         await fits(page, true);

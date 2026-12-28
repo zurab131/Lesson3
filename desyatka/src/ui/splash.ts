@@ -13,7 +13,7 @@ function drawing(className: string, svg: string): HTMLElement {
 
 /**
  * Заставка по канону GRIDMORO: знак студии уступает место значку и имени игры.
- * Пока она стоит, касания до игры не доходят. При «Меньше движения» знак просто показан и убран.
+ * Касание убирает её сразу и до игры под ней не доходит. При «Меньше движения» знак просто показан и убран.
  */
 export function showSplash(name: string, onDark: boolean, calm: boolean): void {
   const splash = h(
@@ -24,4 +24,6 @@ export function showSplash(name: string, onDark: boolean, calm: boolean): void {
   );
   document.body.append(splash);
   window.setTimeout(() => splash.remove(), TOTAL_MS);
+  // Именно click: он достаётся заставке целиком и до кнопки под ней не доходит.
+  splash.addEventListener('click', () => splash.remove());
 }

@@ -1,6 +1,6 @@
 {
   "name": "desyatka-g004",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "scripts": {
     "test": "vitest run",
     "dev": "vite",
@@ -20,8 +20,7 @@
     "@capacitor/app": "9.0.3",
     "@capacitor/core": "9.2.1",
     "@capacitor/haptics": "9.0.0",
-    "@capacitor/preferences": "9.0.3",
-    "@fontsource/unbounded": "6.0.0"
+    "@capacitor/preferences": "9.0.3"
   },
   "devDependencies": {
     "@capacitor/cli": "9.2.1",
