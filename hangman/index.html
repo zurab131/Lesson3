@@ -93,12 +93,14 @@ const T={
   left:(len,n,bad)=>`${len} ${forms(len,'буква','буквы','букв')}. `+(n===1?'Осталась последняя палочка!':`До проигрыша ${n} ${forms(n,'палочка','палочки','палочек')}.`)+(bad.length?` Не подошло: ${bad.join(', ')}.`:''),
   won:m=>`Угадано за ${m} ${forms(m,'ход','хода','ходов')}!`,lost:'Человечек дорисован, вы проиграли',was:w=>`Загаданное слово: ${w}.`,src:'Источник: ',
   stats:s=>`Угадано: ${s.won}. Проиграно: ${s.lost}. Подряд: ${s.run}, рекорд: ${s.best}.`,
+  fresh:n=>n?`Новых слов в теме: ${n}.`:'Новые слова кончились, возвращаются самые давние.',
   dlgh:'Загадайте слово',dlgp:'Впишите слово, пока друг не смотрит, и передайте ему экран. Слово может быть русским или английским.',lword:'Слово, 3–16 букв',lclue:'Туманное объяснение',go:'Начать',cancel:'Отмена',err:'Нужно одно слово из 3–16 букв, только русских или только английских, без пробелов.',noclue:'Догадайся сам'},
  en:{h1:'Hangman',all:'All Bible words',cats:{people:'People',places:'Places',things:'Things and ideas',nature:'Animals and plants',finds:'Finds of 2025–2026'},catl:'Which words',own:'Set for a friend',ph:'I know the whole word',say:'Guess',next:'Next word',
   q:s=>`“${s}”`,empty:'blank',draw:'Hangman drawing',
   left:(len,n,bad)=>`${len} letters. `+(n===1?'One last stroke left!':`${n} strokes until you lose.`)+(bad.length?` Not it: ${bad.join(', ')}.`:''),
   won:m=>`Solved in ${m} ${m===1?'move':'moves'}!`,lost:'The man is drawn, you lose',was:w=>`The word was ${w}.`,src:'Source: ',
   stats:s=>`Solved: ${s.won}. Lost: ${s.lost}. In a row: ${s.run}, best: ${s.best}.`,
+  fresh:n=>n?`New words in this set: ${n}.`:'No new words left, the oldest ones are coming back.',
   dlgh:'Set a word',dlgp:'Type a word while your friend looks away, then hand over the screen. It can be English or Russian.',lword:'Word, 3–16 letters',lclue:'A foggy clue',go:'Start',cancel:'Cancel',err:'Use one word of 3–16 letters, all English or all Russian, with no spaces.',noclue:'Work it out yourself'}};
 const S=SOURCES;
 const DATA=WORDS;
@@ -106,7 +108,28 @@ const ALL={};for(const k in DATA)ALL[k]=Object.entries(DATA[k]).flatMap(([c,t])=
 const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
 const norm=s=>s.trim().toUpperCase().replace(/Ё/g,'Е');
 const SK={ru:'haman-stats',en:'haman-stats-en'},langOf=w=>/[А-Я]/.test(w)?'ru':'en',hashLang=()=>T[location.hash.slice(1)]?location.hash.slice(1):'';
-const pref=load('haman-pref',{});let lang=hashLang()||(T[pref.lang]?pref.lang:/^(ru|uk|be|kk)/i.test(navigator.language)?'ru':'en'),t=T[lang],st,seen=load('haman-seen',[]),g;
+const pref=load('haman-pref',{});let lang=hashLang()||(T[pref.lang]?pref.lang:/^(ru|uk|be|kk)/i.test(navigator.language)?'ru':'en'),t=T[lang],st,g;
+// Анализатор слов. Каждое показанное слово вычёркивается вместе со своим переводом.
+// 1) Пока в теме есть новые слова, выпадают только они, в случайном порядке.
+// 2) Когда новых нет, выбор идёт из трети самых давних, поэтому слово отдыхает минимум две трети темы.
+// 3) Слова из той же главы Библии или того же источника не идут подряд (окно в NEAR слов).
+const NEAR=6,TWIN={};
+for(const c in DATA.ru){const [a,b]=['ru','en'].map(l=>ALL[l].filter(x=>x.c===c));if(a.length===b.length)a.forEach((x,i)=>{TWIN[x.w]=b[i].w;TWIN[b[i].w]=x.w})}
+const story=x=>x.r.split(':')[0];
+let hist;
+function mark(w){hist.at[w]=++hist.n;if(TWIN[w])hist.at[TWIN[w]]=hist.n}
+function readHist(){
+ const s=load('haman-history',null);
+ if(s?.at){hist=s;hist.near??=[]}
+ else if(!hist){hist={n:0,at:{},near:[]};for(const w of load('haman-seen',[]))mark(w)}}
+const poolNow=()=>ALL[lang].filter(x=>!$('cat').value||x.c===$('cat').value);
+function pick(pool){
+ readHist();
+ let c=pool.filter(x=>!hist.at[x.w]);
+ if(!c.length)c=[...pool].sort((a,b)=>hist.at[a.w]-hist.at[b.w]).slice(0,Math.ceil(pool.length/3));
+ for(let k=NEAR;k>=0;k--){const last=k?hist.near.slice(-k):[],ok=c.filter(x=>!last.includes(story(x)));if(ok.length){c=ok;break}}
+ const x=c[Math.random()*c.length|0];
+ mark(x.w);hist.near=[...hist.near,story(x)].slice(-NEAR);save('haman-history',hist);return x}
 function ui(){
  t=T[lang];st=load(SK[lang],{won:0,lost:0,run:0,best:0});document.documentElement.lang=lang;document.title=t.h1;
  for(const i of['h1','own','next','dlgh','dlgp','lword','lclue','go','cancel'])$(i).textContent=t[i];
@@ -118,11 +141,7 @@ const savePref=()=>save('haman-pref',{cat:pref.cat=$('cat').value,lang});
 function setLang(l){if(l===lang)return;lang=l;ui();savePref();if(g.item.c)start();else draw()}
 const parts=[...document.querySelectorAll('#draw svg>*')],MAX=parts.length;
 function start(item){
- if(!item){
-  const pool=ALL[lang].filter(x=>!$('cat').value||x.c===$('cat').value);
-  let fresh=pool.filter(x=>!seen.includes(x.w));
-  if(!fresh.length){seen=seen.filter(w=>!pool.some(x=>x.w===w));fresh=pool.filter(x=>x.w!==g?.item.w)}
-  item=fresh[Math.random()*fresh.length|0];seen.push(item.w);save('haman-seen',seen)}
+ item??=pick(poolNow());
  g={v:2,item,tried:[],words:[],bad:0,over:''};$('guess').value='';draw()}
 function draw(){
  const {item,tried,words,bad,over}=g,W=[...item.w],n=MAX-bad,abc=langOf(item.w);
@@ -141,7 +160,7 @@ function draw(){
   $('fact').textContent=item.f||t.was(item.w);
   const s=S[item.r];$('src').textContent=s?t.src:item.r||'';$('src').hidden=!item.r;
   if(s){const a=document.createElement('a');a.href=s[1];a.textContent=s[0][lang];a.target='_blank';a.rel='noopener';$('src').append(a)}}
- $('stats').textContent=t.stats(st)}
+ $('stats').textContent=t.stats(st)+' '+t.fresh(poolNow().filter(x=>!hist.at[x.w]).length)}
 function check(){
  if(g.bad>=MAX)g.over='lost';else if(g.whole||[...g.item.w].every(l=>g.tried.includes(l)))g.over='won';
  if(g.over&&g.item.c){if(g.over==='won'){st.won++;st.best=Math.max(st.best,++st.run)}else{st.lost++;st.run=0}save(SK[lang],st)}
@@ -166,7 +185,7 @@ const POS={KeyQ:'Й',KeyW:'Ц',KeyE:'У',KeyR:'К',KeyT:'Е',KeyY:'Н',KeyU:'Г'
 addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey||e.repeat||$('dlg').open||/SELECT|INPUT/.test(e.target.tagName))return;
  const k=norm(e.key),a=langOf(g.item.w),l=k.length===1&&ABCS[a].includes(k)?k:a==='ru'?POS[e.code]:/^Key/.test(e.code)?e.code[3]:'';
  if(l)guess(l);else if(e.key==='Enter'&&g.over&&!/BUTTON|A/.test(e.target.tagName)){e.preventDefault();start()}});
-const hot=window.claude?.hot,boot=d=>{ui();if(d?.g?.v===2){g=d.g;draw()}else start()};
+const hot=window.claude?.hot,boot=d=>{ui();readHist();if(d?.g?.v===2){g=d.g;draw()}else start()};
 hot?.snapshot?.(()=>({g}));
 hot?.ready?hot.ready(boot):boot(hot?.data);
 }</script></body></html>
