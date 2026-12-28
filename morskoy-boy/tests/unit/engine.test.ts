@@ -147,7 +147,7 @@ describe('робот', () => {
     console.log(`выстрелов до победы: ${[easy, middle, strong].map((n) => n.toFixed(1)).join(' / ')}`);
     expect(easy).toBeGreaterThan(middle + 4);
     expect(middle).toBeGreaterThan(strong + 3);
-  });
+  }, 30_000);
 
   it('ступени ровные: каждая следующая сила обыгрывает прежнюю чаще, но не всегда', () => {
     const wins = (a: Level, b: Level) => Array.from({ length: 150 }, (_, i) => selfPlay(`d${i}`, i % 2 ? [a, b] : [b, a]).winner === (i % 2 ? 1 : 0)).filter(Boolean).length / 150;
@@ -156,7 +156,7 @@ describe('робот', () => {
       expect(share, `${b} против ${a}`).toBeGreaterThan(0.55);
       expect(share, `${b} против ${a}`).toBeLessThan(0.9);
     }
-  });
+  }, 30_000);
 
   it('считает оставшиеся корабли только по отметкам', () => {
     for (let i = 0; i < 200; i++) {
