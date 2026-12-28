@@ -759,7 +759,11 @@ for (const width of [320, 360, 393, 412, 600]) {
           expect(l.covered, `${l.name}: число не закрывает значок`).toBe(false);
           if (i > 0) expect(l.x - labels[i - 1]!.end, `${labels[i - 1]!.name} и ${l.name}: расстояние`).toBeGreaterThanOrEqual(12);
         }
-        if (width >= 360) expect((await cell(page, 0).boundingBox())!.width).toBeGreaterThanOrEqual(39);
+        const box = (await cell(page, 0).boundingBox())!;
+        if (width >= 360) expect(box.width).toBeGreaterThanOrEqual(39);
+        expect(box.height, 'клетка выше своей ширины').toBeGreaterThanOrEqual(box.width * 1.15);
+        const board = (await page.locator('.board').boundingBox())!;
+        expect([board.x >= 0, board.x + board.width <= width]).toEqual([true, true]);
       });
     }
   }

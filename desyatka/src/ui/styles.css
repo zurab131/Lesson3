@@ -336,17 +336,17 @@ h2:focus-visible { outline: none; }
   position: relative;
   display: grid;
   grid-template-columns: repeat(9, var(--cell));
-  grid-auto-rows: var(--cell);
+  grid-auto-rows: var(--row);
   align-content: start;
   flex: none;
   margin: auto;
-  min-height: calc(var(--cell) * var(--rows));
+  min-height: calc(var(--row) * var(--rows));
   border-radius: 6px;
   overflow: hidden;
   /* Пустой лист в клетку: линии держат строй рядов, столбцов и диагоналей. */
   background-color: var(--sheet);
   background-image: linear-gradient(to right, var(--thin) 1px, transparent 1px), linear-gradient(to bottom, var(--thin) 1px, transparent 1px);
-  background-size: var(--cell) var(--cell);
+  background-size: var(--cell) var(--row);
   box-shadow: 0 0 0 1.5px var(--line);
   touch-action: pan-y;
 }
@@ -365,7 +365,7 @@ h2:focus-visible { outline: none; }
   align-items: center;
   justify-content: center;
   width: var(--cell);
-  height: var(--cell);
+  height: var(--row);
   min-width: 0;
   border: 0;
   background: var(--cell-bg);
@@ -373,8 +373,9 @@ h2:focus-visible { outline: none; }
   box-shadow: inset 1px 1px 0 var(--thin);
   touch-action: pan-y;
 }
-.cell .digit { width: 80%; height: 80%; }
-.cell .digit.pixel { width: 74%; height: 74%; }
+/* Клетка выше своей ширины: девять столбцов шире экрана не сделать, а числа так крупнее. */
+.cell .digit, .ghost .digit { flex: none; width: var(--cell); height: var(--cell); }
+.cell .digit.pixel, .ghost .digit.pixel { width: calc(var(--cell) * 0.9); height: calc(var(--cell) * 0.9); }
 .cell.gone { background: transparent; box-shadow: none; }
 /* Рамка отличает подходящее и выбранное число не только цветом. */
 .cell.mate { background: var(--mate); box-shadow: inset 0 0 0 1.5px var(--line); }
@@ -386,8 +387,7 @@ h2:focus-visible { outline: none; }
 /* Карандаш соединяет пару, числа тают. */
 .strike { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 3; pointer-events: none; }
 .strike path { fill: none; stroke: var(--pencil); stroke-width: 0.13; stroke-linecap: round; stroke-dasharray: 1; animation: draw 200ms ease-out both, melt 260ms ease-in 320ms both; }
-.ghost { position: absolute; z-index: 2; display: flex; align-items: center; justify-content: center; width: var(--cell); height: var(--cell); color: var(--digit); pointer-events: none; animation: melt 380ms ease-in 180ms both; }
-.ghost .digit { width: 80%; height: 80%; }
+.ghost { position: absolute; z-index: 2; display: flex; align-items: center; justify-content: center; width: var(--cell); height: var(--row); color: var(--digit); pointer-events: none; animation: melt 380ms ease-in 180ms both; }
 @keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 @keyframes melt { to { opacity: 0; } }
 

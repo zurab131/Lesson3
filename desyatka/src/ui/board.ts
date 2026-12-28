@@ -14,6 +14,8 @@ export interface Focus {
 const SVG = 'http://www.w3.org/2000/svg';
 /** Меньше рядов лист не бывает: рисунку под числами нужно место, а поле не прыгает. */
 const MIN_ROWS = 6;
+/** Во сколько раз клетка выше своей ширины. */
+export const ROW_RATIO = 1.2;
 
 export class BoardView {
   readonly element: HTMLElement;
@@ -64,9 +66,9 @@ export class BoardView {
     if (!link) return;
     const svg = document.createElementNS(SVG, 'svg');
     svg.setAttribute('class', 'strike');
-    svg.setAttribute('viewBox', `0 0 ${COLUMNS} ${Math.max(MIN_ROWS, Math.ceil(board.length / COLUMNS))}`);
+    svg.setAttribute('viewBox', `0 0 ${COLUMNS} ${Math.max(MIN_ROWS, Math.ceil(board.length / COLUMNS)) * ROW_RATIO}`);
     svg.setAttribute('aria-hidden', 'true');
-    const at = (cell: number) => [columnOf(cell) + 0.5, rowOf(cell) + 0.5] as const;
+    const at = (cell: number) => [columnOf(cell) + 0.5, (rowOf(cell) + 0.5) * ROW_RATIO] as const;
     const [[x1, y1], [x2, y2]] = [at(from), at(to)];
     // На новый ряд линия переходит через край листа.
     const lines = link.way === 'wrap' ? [[x1, y1, COLUMNS, y1], [0, y2, x2, y2]] : [[x1, y1, x2, y2]];
@@ -77,7 +79,7 @@ export class BoardView {
       svg.append(line);
     }
     const ghosts = [from, to].map((cell) => {
-      const ghost = h('i', { class: 'ghost', style: `left:${columnOf(cell) * (100 / COLUMNS)}%;top:calc(${rowOf(cell)} * var(--cell))` }, digit(board[cell]!));
+      const ghost = h('i', { class: 'ghost', style: `left:${columnOf(cell) * (100 / COLUMNS)}%;top:calc(${rowOf(cell)} * var(--row))` }, digit(board[cell]!));
       return ghost;
     });
     this.element.append(svg, ...ghosts);

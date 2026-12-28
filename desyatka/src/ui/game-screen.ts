@@ -6,7 +6,7 @@ import type { Prize, RewardResult } from '../platform/rewards';
 import { Adviser } from '../state/adviser';
 import type { Action, Session } from '../state/session';
 import { hasEffects, type Settings } from '../state/settings';
-import { BoardView } from './board';
+import { BoardView, ROW_RATIO } from './board';
 import { clear, h } from './dom';
 import { Effects } from './effects';
 import { icon, type IconName } from './icons';
@@ -105,7 +105,11 @@ export class GameScreen {
   layout(): void {
     const { clientWidth } = this.stage;
     if (!clientWidth) return;
-    this.element.style.setProperty('--cell', `${Math.min(MAX_CELL, Math.floor((clientWidth - 8) / COLUMNS))}px`);
+    // Размер кратен точкам экрана, чтобы линии были ровными.
+    const dots = window.devicePixelRatio || 1;
+    const cell = Math.min(MAX_CELL, Math.floor(((clientWidth - 4) / COLUMNS) * dots) / dots);
+    this.element.style.setProperty('--cell', `${cell}px`);
+    this.element.style.setProperty('--row', `${Math.round(cell * ROW_RATIO * dots) / dots}px`);
     if (hasEffects(this.settings.theme)) {
       const next = wall(this.settings.theme, this.element.clientWidth, this.element.clientHeight);
       if (this.backdrop) this.backdrop.replaceWith(next);
