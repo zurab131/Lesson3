@@ -1,9 +1,9 @@
 import { wall } from '../art/desk';
 import { addsLeft, columnOf, COLUMNS, emptiedRows, hasPair, leftOn, linkOf, pairsOf, rowOf, suits, type Link } from '../engine/game';
-import { search } from '../engine/solver';
 import { fill, formatTime, modeName, type Strings } from '../i18n';
 import type { Cue } from '../platform/feedback';
 import type { Prize, RewardResult } from '../platform/rewards';
+import { Adviser } from '../state/adviser';
 import type { Action, Session } from '../state/session';
 import { hasEffects, type Settings } from '../state/settings';
 import { BoardView } from './board';
@@ -30,8 +30,6 @@ const GUARD_MS = 400;
 const MESSAGE_MS = 2600;
 /** Крупнее клетки уже не удобнее. */
 const MAX_CELL = 62;
-/** Сколько полей держит поиск совета: на слабом телефоне это доли секунды. */
-const HINT_WIDTH = 30;
 
 type Advice = { message: string; action?: string; run?: () => void };
 
@@ -48,6 +46,7 @@ export class GameScreen {
   private readonly undo: HTMLButtonElement;
   private readonly adder: HTMLButtonElement;
   private readonly hint: HTMLButtonElement;
+  private readonly adviser: Adviser;
   private readonly clockTimer: number;
   private messageTimer = 0;
   private finaleTimer = 0;
@@ -66,6 +65,7 @@ export class GameScreen {
     private readonly on: GameHandlers,
   ) {
     const t = text;
+    this.adviser = new Adviser(session);
     const { mode } = session;
     this.board = new BoardView(t, mode.kind === 'level' ? mode.index : mode.tier * 3 + mode.index, (cell) => this.tapCell(cell));
     const tool = (name: string, picture: IconName, label: string, onclick: () => void) =>
@@ -181,7 +181,7 @@ export class GameScreen {
     this.closeHint();
     if (action.type === 'pair' && !this.calm) board.strike(before.board, action.a, action.b);
     this.render();
-    if (action.type === 'undo') {
+    if (action.type === 'undo' || action.type === 'back') {
       this.on.cue('select');
       const back = game.board.flatMap((v, cell) => (v && !before.board[cell] ? [cell] : []));
       board.reveal(back, this.calm);
@@ -218,7 +218,7 @@ export class GameScreen {
     effects.wave(spots, board.cellSize);
   }
 
-  /** Ходов нет и добавления кончились: вернуть ход, взять ещё добавление за рекламу или закончить. Решает только игрок. */
+  /** Ходов нет и добавления кончились: вернуться туда, где можно победить, взять ещё добавление за рекламу или закончить. Решает только игрок. */
   private offerChance(noAd = false): void {
     const { text: t, session, on } = this;
     const end = () => {
@@ -229,7 +229,7 @@ export class GameScreen {
       this.finish();
     };
     const card = this.choice('stuck', noAd ? t.noAdStuck : t.stuck, [
-      h('button', { class: 'button primary', onclick: () => !this.watching && this.act({ type: 'undo' }) }, icon('undo'), h('span', {}, t.undoMove)),
+      h('button', { class: 'button primary', onclick: () => !this.watching && this.goBack() }, icon('undo'), h('span', {}, t.goBack)),
       h('button', { class: 'button', onclick: () => void this.earn('add') }, icon('play'), h('span', {}, t.addForAd)),
       h('button', { class: 'button quiet', onclick: end }, t.giveUp),
     ]);
@@ -334,21 +334,29 @@ export class GameScreen {
     window.setTimeout(() => panel.classList.remove('guarded'), GUARD_MS);
   }
 
+  /** Возвращает к последнему полю, с которого ещё можно победить. */
+  private goBack(): void {
+    const step = this.adviser.next();
+    const { length } = this.session.game.moves;
+    const keep = step && 'keep' in step ? step.keep : length - 1;
+    this.act({ type: 'back', keep });
+    if (hasPair(this.session.game.board)) this.say(fill(this.text.wentBack, length - keep));
+  }
+
   // Совет в три шага: где смотреть, почему пара подходит, зачеркнуть.
 
   private openHint(): void {
     const { session, text: t, board } = this;
     if (!this.isActive) return;
     const { game } = session;
-    const pairs = pairsOf(game.board);
-    // Когда пар нет или отсюда не победить, совет бесплатный: игрок ничего не выбирает.
-    if (pairs.length === 0) {
-      this.advise({ message: t.hintAdd, action: t.addShort, run: () => this.act({ type: 'add' }) });
+    const step = this.adviser.next();
+    // Вернуться и добавить числа можно бесплатно: игрок пока ничего не выбирает.
+    if (step && 'keep' in step) {
+      this.advise({ message: step.dead ? t.hintDead : t.hintLost, action: t.goBack, run: () => this.goBack() });
       return;
     }
-    const { moves, sure } = search(game.board, addsLeft(game), HINT_WIDTH);
-    if (!moves && sure && session.canUndo) {
-      this.advise({ message: t.hintDead, action: t.undoMove, run: () => this.act({ type: 'undo' }) });
+    if (step?.move === 'add' || !hasPair(game.board)) {
+      this.advise({ message: t.hintAdd, action: t.addShort, run: () => this.act({ type: 'add' }) });
       return;
     }
     if (!session.useHint()) {
@@ -358,8 +366,7 @@ export class GameScreen {
     this.on.changed();
     session.select(null);
     this.render();
-    const first = moves?.[0];
-    const [a, b] = Array.isArray(first) ? (first as readonly [number, number]) : pairs[0]!;
+    const [a, b] = step?.move ?? pairsOf(game.board)[0]!;
     const link = linkOf(game.board, a, b)!;
     const look = { row: t.hintLookRow, wrap: t.hintLookWrap, column: t.hintLookColumn, diagonal: t.hintLookDiagonal }[link.way];
     board.highlight(this.areaOf(a, b, link));

@@ -1,9 +1,9 @@
-import { add, grant, pair, statusOf, undo, type Game } from '../engine/game';
+import { add, backTo, grant, pair, statusOf, undo, type Game } from '../engine/game';
 import { modeGame, type Mode } from '../levels';
 import type { Prize } from '../platform/rewards';
 import type { SavedGame } from './save';
 
-export type Action = { type: 'pair'; a: number; b: number } | { type: 'undo' | 'add' };
+export type Action = { type: 'pair'; a: number; b: number } | { type: 'undo' | 'add' } | { type: 'back'; keep: number };
 
 /** Бесплатные советы на поле. Каждый следующий — за просмотр рекламы. */
 export const FREE_HINTS = 3;
@@ -119,7 +119,11 @@ export class Session {
   dispatch(action: Action): boolean {
     if (this.paused || this.isFinished) return false;
     const { current } = this;
-    const next = action.type === 'pair' ? pair(current, action.a, action.b) : action.type === 'add' ? add(current) : undo(current);
+    const next =
+      action.type === 'pair' ? pair(current, action.a, action.b)
+      : action.type === 'add' ? add(current)
+      : action.type === 'back' ? backTo(current, action.keep)
+      : undo(current);
     if (next === current) return false;
     this.current = next;
     this.chosen = null;

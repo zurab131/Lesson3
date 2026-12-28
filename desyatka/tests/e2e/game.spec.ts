@@ -257,9 +257,12 @@ test('«Добавить» при живых парах не тратится, �
 
 test('тупик: ход возвращается бесплатно, конец только по кнопке, проигрыш посчитан один раз', async ({ page }) => {
   await toDeadEnd(page);
-  await button(page, 'Вернуть ход').tap();
+  await button(page, 'Вернуться назад').tap();
   await expect(page.locator('.tools')).toBeVisible();
-  await play(page, LOSING.slice(-1));
+  await expect(caption(page)).toHaveText(/Возвращено ходов: \d+/);
+  const kept = (await saved(page, 'game')).moves.length;
+  expect(kept).toBeLessThan(LOSING.length - 1);
+  await play(page, LOSING.slice(kept));
   await page.waitForTimeout(450);
   await page.reload();
   await page.locator('.menu .primary').tap();
@@ -357,6 +360,36 @@ test('по советам уровень проходится до конца', 
   }
   await expect(page.locator('.result')).toContainText('с помощью');
   expect((await saved(page, 'progress'))[3].clean).toBe(false);
+});
+
+test('из безнадёжного поля советы выводят к победе, а не ходят по кругу', async ({ page }) => {
+  test.setTimeout(60_000);
+  // «Начинающий, 15», как у игрока: пар нет, добавление есть, но победить отсюда нельзя.
+  const mode = { kind: 'free', tier: 0, index: 14 } as const;
+  const session = Session.start(mode, 'loop', () => 0);
+  const lost = losingMoves(mode);
+  for (const m of lost.slice(0, lost.lastIndexOf('add'))) session.dispatch(m === 'add' ? { type: 'add' } : { type: 'pair', a: m[0], b: m[1] });
+  await page.goto('/');
+  await put(page, { game: serializeGame(session.snapshot()), settings: { reduceMotion: true } });
+  await page.reload();
+  await page.locator('.menu .primary').tap();
+  let backs = 0;
+  for (let i = 0; i < 60 && (await page.locator('.result').count()) === 0; i++) {
+    await tool(page, 'hint-key').tap();
+    if (await page.getByText('Бесплатные советы закончились').count()) {
+      await page.locator('.advice .quiet').tap();
+      // Дальше советы за рекламу. Правка сохранения заменяет ролики.
+      await button(page, 'Назад').tap();
+      await put(page, { game: { ...(await saved(page, 'game')), hints: 0, hintAt: '' } });
+      await page.reload();
+      await page.locator('.menu .primary').tap();
+      continue;
+    }
+    if (await button(page, 'Вернуться назад').count()) backs++;
+    while (await page.locator('.advice .primary').count()) await page.locator('.advice .primary').tap();
+  }
+  await expect(page.locator('.result.won')).toBeVisible();
+  expect(backs).toBe(1);
 });
 
 test('перезапуск посреди партии возвращает поле, выбор, отмену и время', async ({ page }) => {

@@ -149,8 +149,11 @@ export function replay(start: Board, limit: number, extra: number, moves: readon
   return game;
 }
 
-export const undo = (game: Game): Game =>
-  game.moves.length === 0 ? game : (replay(game.start, game.limit, game.extra, game.moves.slice(0, -1)) ?? game);
+/** Партия после первых count ходов. */
+export const backTo = (game: Game, count: number): Game =>
+  count < 0 || count >= game.moves.length ? game : (replay(game.start, game.limit, game.extra, game.moves.slice(0, count)) ?? game);
+
+export const undo = (game: Game): Game => backTo(game, game.moves.length - 1);
 
 /** Ещё одно добавление сверх условия, когда ходов больше нет. */
 export const grant = (game: Game): Game => (statusOf(game) === 'stuck' ? { ...game, extra: game.extra + 1 } : game);

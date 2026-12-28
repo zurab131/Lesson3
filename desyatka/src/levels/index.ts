@@ -1,6 +1,7 @@
-import { newGame, type Game } from '../engine/game';
+import { newGame, type Game, type Move } from '../engine/game';
 import { LEVEL_DATA } from './data';
 import { POOLS, TIER_LIMITS } from './pools';
+import { ROUTES } from './routes';
 import { twin } from './shuffle';
 
 export const LEVEL_COUNT = LEVEL_DATA.length;
@@ -31,3 +32,9 @@ export function freeGame(tier: number, index: number): Game {
 export type Mode = { readonly kind: 'level'; readonly index: number } | { readonly kind: 'free'; readonly tier: number; readonly index: number };
 
 export const modeGame = (mode: Mode): Game => (mode.kind === 'level' ? levelGame(mode.index) : freeGame(mode.tier, mode.index));
+
+/** Записанное решение поля, которое быстрому поиску не даётся. Двойник решается теми же ходами. */
+export function modeRoute(mode: Mode): Move[] | null {
+  const text = mode.kind === 'free' ? ROUTES[`${mode.tier}-${mode.index % POOLS[mode.tier]!.length}`] : undefined;
+  return text ? text.split(' ').map((move) => (move === '+' ? 'add' : (move.split('-').map(Number) as [number, number]))) : null;
+}

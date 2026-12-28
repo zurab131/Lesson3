@@ -1,4 +1,4 @@
-import { leftOn, pairsOf, withCopy, type Board, type Move } from './game';
+import { addsLeft, leftOn, pairsOf, replay, withCopy, type Board, type Game, type Move } from './game';
 
 interface Step {
   board: Board;
@@ -59,3 +59,52 @@ export function search(board: Board, adds: number, width: number): Verdict {
 }
 
 export const solve = (board: Board, adds: number, width: number): Move[] | null => search(board, adds, width).moves;
+
+/** Ширина поиска для совета: на телефоне это доли секунды. */
+export const HINT_WIDTH = 30;
+
+export interface Way {
+  /** Сколько первых ходов партии оставить, чтобы победить. */
+  keep: number;
+  /** Точно известно, что с нынешнего поля победить нельзя. */
+  dead: boolean;
+  /** Вся партия от начала до пустого поля. */
+  plan: readonly Move[] | null;
+}
+
+const same = (a: Move | undefined, b: Move | undefined) => String(a) === String(b);
+/** Сколько первых ходов партии совпадает с планом. */
+export function common(moves: readonly Move[], plan: readonly Move[]): number {
+  let n = 0;
+  while (n < moves.length && n < plan.length && same(moves[n], plan[n])) n++;
+  return n;
+}
+
+/**
+ * Путь к победе с нынешнего поля, а если его не видно — с самого позднего из прежних, где он нашёлся.
+ * Раз можно победить с какого-то поля, можно и со всех до него, поэтому хватает деления пополам.
+ * route — записанное решение для полей, которые быстрому поиску не даются.
+ */
+export function findWay(game: Game, route: readonly Move[] | null): Way {
+  const { moves, start, limit, extra } = game;
+  const look = (count: number) => {
+    const past = replay(start, limit, extra, moves.slice(0, count))!;
+    return search(past.board, addsLeft(past), HINT_WIDTH);
+  };
+  const now = look(moves.length);
+  if (now.moves) return { keep: moves.length, dead: false, plan: [...moves, ...now.moves] };
+  const shared = route ? common(moves, route) : 0;
+  let best: Way = { keep: shared, dead: now.sure, plan: route };
+  let low = shared + 1;
+  let high = moves.length - 1;
+  if (!route) low = 0;
+  while (low <= high) {
+    const middle = (low + high) >> 1;
+    const found = look(middle).moves;
+    if (found) {
+      best = { keep: middle, dead: now.sure, plan: [...moves.slice(0, middle), ...found] };
+      low = middle + 1;
+    } else high = middle - 1;
+  }
+  return best;
+}
