@@ -40,25 +40,49 @@ test('«Наши игры»: своя отмечена, остальные мо�
   await expect(page.locator('.library-card button')).toHaveText(['Скачать', 'Скачать', 'Скачать', 'Скачать']);
   // Все картинки действительно загрузились.
   await expect.poll(() => page.locator('.library img').evaluateAll((all) => all.every((i) => (i as HTMLImageElement).naturalWidth > 0))).toBe(true);
-  await page.locator('.library-item').nth(2).tap();
-  await expect(page.locator('.library-card').nth(2)).toHaveClass(/chosen/);
-  await expect(page.locator('.library-card').nth(2)).toBeInViewport({ ratio: 0.9 });
+  await page.locator('.library-item').nth(3).tap();
+  await expect(page.locator('.library-card').nth(3)).toHaveClass(/chosen/);
+  await expect(page.locator('.library-card').nth(3)).toBeInViewport({ ratio: 0.9 });
   expect(await opened(page)).toBeUndefined();
 });
 
-test('«Скачать» открывает папку именно этой игры', async ({ page }) => {
+const others = catalog.games.filter((g) => g.gameId !== 'g004');
+const links = others.map((g) => `${g.trial};`).join('');
+
+test('касание игры на полке сразу открывает её папку', async ({ page }) => {
   await shelf(page);
-  for (const name of ['Сапёр', 'Шарики', 'Судоку', 'Морской бой']) await page.getByRole('button', { name: `Скачать: ${name}` }).tap();
-  const links = catalog.games.filter((g) => g.gameId !== 'g004').map((g) => `${g.trial};`);
-  expect(await opened(page)).toBe(links.join(''));
+  for (const name of ['Сапёр', 'Шарики', 'Судоку', 'Морской бой']) await page.getByRole('button', { name: `${name}, Скачать` }).tap();
+  expect(await opened(page)).toBe(links);
 });
 
-test('вышедшая игра открывает магазин только по нажатию', async ({ page }) => {
-  await shelf(page, true);
-  await page.locator('.library-item').nth(1).tap();
+test('карточка и кнопка «Скачать» открывают ту же папку, по одному разу', async ({ page }) => {
+  await shelf(page);
+  for (const i of [0, 1, 2, 4]) await page.locator('.library-card h2').nth(i).tap();
+  expect(await opened(page)).toBe(links);
+  for (const name of ['Сапёр', 'Шарики', 'Судоку', 'Морской бой']) await page.getByRole('button', { name: `Скачать: ${name}` }).tap();
+  expect(await opened(page)).toBe(links + links);
+});
+
+test('прокрутка полки ничего не открывает', async ({ page }) => {
+  await shelf(page);
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', y?: number) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: y === undefined ? [] : [{ x: 200, y }] });
+  await touch('touchStart', 600);
+  for (const y of [560, 480, 380, 280]) await touch('touchMove', y);
+  await touch('touchEnd');
+  await expect.poll(() => page.locator('.scroll').evaluate((e) => e.scrollTop)).toBeGreaterThan(100);
   expect(await opened(page)).toBeUndefined();
+});
+
+test('вышедшая игра открывает магазин, а не Диск', async ({ page }) => {
+  await shelf(page, true);
+  const store = 'https://play.google.com/store/apps/details?id=com.example.lines;';
+  expect(await opened(page)).toBeUndefined();
+  await page.locator('.library-item').nth(1).tap();
+  expect(await opened(page)).toBe(store);
   await page.getByRole('button', { name: 'Открыть в Google Play: Шарики' }).tap();
-  expect(await opened(page)).toBe('https://play.google.com/store/apps/details?id=com.example.lines;');
+  expect(await opened(page)).toBe(store + store);
   await expect(page.locator('.library')).toBeVisible();
 });
 
@@ -67,7 +91,9 @@ test('без интернета полка открывается и объяс�
   page.on('request', (r) => { if (!r.url().startsWith('http://localhost')) outside.push(r.url()); });
   await shelf(page, true);
   await context.setOffline(true);
-  await page.getByRole('button', { name: 'Открыть в Google Play: Шарики' }).tap();
+  // Касание иконки приводит к карточке, где написано, что нужен интернет.
+  await page.locator('.library-item').nth(1).tap();
+  await expect(page.locator('.library-card').nth(1)).toHaveClass(/chosen/);
   await expect(page.locator('.library-card').nth(1).locator('.library-note')).toHaveText('Чтобы скачать игру, нужен интернет.');
   expect(await opened(page)).toBeUndefined();
   await context.setOffline(false);
