@@ -1,0 +1,101 @@
+{
+  "schemaVersion": 1,
+  "catalogVersion": 3,
+  "games": [
+    {
+      "gameId": "g001",
+      "title": {
+        "ru": "Сапёр",
+        "en": "Minesweeper"
+      },
+      "description": {
+        "ru": "Капсула времени. 100 уровней, которые решаются логикой, без угадывания.",
+        "en": "Time capsule. 100 levels solved by logic, never by guessing."
+      },
+      "categories": [
+        "logic"
+      ],
+      "icon": "g001-icon.webp",
+      "screenshot": "g001-board.webp",
+      "status": "coming_soon",
+      "stores": {},
+      "trial": "https://drive.google.com/drive/folders/14ywQPylJ0TQC9og_Vks9CQ5ZRHQ0Cm_D"
+    },
+    {
+      "gameId": "g002",
+      "title": {
+        "ru": "Шарики",
+        "en": "Color Lines"
+      },
+      "description": {
+        "ru": "Двигайте шарики и собирайте пять одинаковых в ряд.",
+        "en": "Move the balls and line up five of a kind."
+      },
+      "categories": [
+        "lines"
+      ],
+      "icon": "g002-icon.webp",
+      "screenshot": "g002-board.webp",
+      "status": "coming_soon",
+      "stores": {},
+      "trial": "https://drive.google.com/drive/folders/1UY0JvM4WrpSMpVmzu1Y_h9uZSVs5VnKS"
+    },
+    {
+      "gameId": "g003",
+      "title": {
+        "ru": "Судоку",
+        "en": "Sudoku"
+      },
+      "description": {
+        "ru": "Часовая мастерская. Расставьте цифры и почините старые часы.",
+        "en": "The Clock Workshop. Place the digits and mend old clocks."
+      },
+      "categories": [
+        "logic"
+      ],
+      "icon": "g003-icon.webp",
+      "screenshot": "g003-board.webp",
+      "status": "coming_soon",
+      "stores": {},
+      "trial": "https://drive.google.com/drive/folders/1tAqH_O6PWBHXVI-_ZN03RGIKZNUYBY0O"
+    },
+    {
+      "gameId": "g004",
+      "title": {
+        "ru": "Десятка",
+        "en": "Number Match"
+      },
+      "description": {
+        "ru": "Числовая тетрадь. Зачёркивайте пары и открывайте рисунок под числами.",
+        "en": "A notebook of numbers. Cross out pairs and reveal the drawing underneath."
+      },
+      "categories": [
+        "numbers"
+      ],
+      "icon": "g004-icon.webp",
+      "screenshot": "g004-board.webp",
+      "status": "coming_soon",
+      "stores": {},
+      "trial": "https://drive.google.com/drive/folders/1oEkGbHf1yuBh9KYmKAsR2rwUq2V2195I"
+    },
+    {
+      "gameId": "g005",
+      "title": {
+        "ru": "Морской бой",
+        "en": "Sea Battle"
+      },
+      "description": {
+        "ru": "Найдите чужой флот: с роботом без интернета или с другом по сети.",
+        "en": "Find the hidden fleet: a robot offline, or a friend online."
+      },
+      "categories": [
+        "strategy"
+      ],
+      "icon": "g005-icon.webp",
+      "screenshot": "g005-board.webp",
+      "status": "coming_soon",
+      "stores": {},
+      "trial": "https://drive.google.com/drive/folders/1B3JMkAyEEH8RElAuLQHTJAafw_3dWul2"
+    }
+  ]
+}

@@ -145,8 +145,17 @@ describe('робот', () => {
   it('каждый следующий заметно сильнее', () => {
     const [easy, middle, strong] = LEVELS.map((level) => shotsOf(level, 150)) as [number, number, number];
     console.log(`выстрелов до победы: ${[easy, middle, strong].map((n) => n.toFixed(1)).join(' / ')}`);
-    expect(easy).toBeGreaterThan(middle + 8);
+    expect(easy).toBeGreaterThan(middle + 4);
     expect(middle).toBeGreaterThan(strong + 3);
+  });
+
+  it('ступени ровные: каждая следующая сила обыгрывает прежнюю чаще, но не всегда', () => {
+    const wins = (a: Level, b: Level) => Array.from({ length: 150 }, (_, i) => selfPlay(`d${i}`, i % 2 ? [a, b] : [b, a]).winner === (i % 2 ? 1 : 0)).filter(Boolean).length / 150;
+    for (const [a, b] of [[0, 1], [1, 2]] as [Level, Level][]) {
+      const share = wins(a, b);
+      expect(share, `${b} против ${a}`).toBeGreaterThan(0.55);
+      expect(share, `${b} против ${a}`).toBeLessThan(0.9);
+    }
   });
 
   it('считает оставшиеся корабли только по отметкам', () => {

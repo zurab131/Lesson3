@@ -2,7 +2,7 @@ import { CELLS, cellsOf, columnOf, FLEET, isInside, rowOf, SIZE } from './fleet'
 import { Mark } from './match';
 import { randomBelow, type Random } from './prng';
 
-/** 0 — стреляет наугад, 1 — добивает найденный корабль, 2 — считает, где корабли вероятнее. */
+/** 0 — ищет наугад и отвлекается от найденного корабля, 1 — добивает найденный корабль, 2 — считает, где корабли вероятнее. */
 export type Level = 0 | 1 | 2;
 export const LEVELS: readonly Level[] = [0, 1, 2];
 
@@ -14,22 +14,26 @@ export function choose(marks: readonly Mark[], level: Level, random: Random): nu
   const free = all((cell) => marks[cell] === Mark.UNKNOWN);
   const hits = all((cell) => marks[cell] === Mark.HIT);
   const pick = (cells: readonly number[]) => cells[randomBelow(random, cells.length)]!;
-  if (level === 0) return pick(free);
+  // Начинающий, как рассеянный человек, добивает раненый корабль примерно одним выстрелом из четырёх.
+  if (level === 0) return pick(hits.length > 0 && randomBelow(random, 4) === 0 ? nextTo(marks, hits) : free);
   if (level === 1) return pick(hits.length > 0 ? nextTo(marks, hits) : free);
   return pick(likeliest(marks, hits));
 }
 
 const all = (test: (cell: number) => boolean) => Array.from({ length: CELLS }, (_, cell) => cell).filter(test);
 
-/** Где может продолжаться раненый корабль: по бокам одной клетки или на концах линии. */
+/**
+ * Где может продолжаться раненый корабль: по бокам одной клетки или на концах линии.
+ * Раненых бывает несколько, если робот отвлёкся, поэтому каждая клетка смотрит только на своих соседей.
+ */
 function nextTo(marks: readonly Mark[], hits: readonly number[]): number[] {
-  const flat = hits.length > 1 && rowOf(hits[0]!) === rowOf(hits[1]!);
-  const tall = hits.length > 1 && !flat;
   return hits
-    .flatMap((cell) => [
-      ...(tall ? [] : [columnOf(cell) > 0 ? cell - 1 : -1, columnOf(cell) < SIZE - 1 ? cell + 1 : -1]),
-      ...(flat ? [] : [cell - SIZE, cell + SIZE]),
-    ])
+    .flatMap((cell) => {
+      const across = [columnOf(cell) > 0 ? cell - 1 : -1, columnOf(cell) < SIZE - 1 ? cell + 1 : -1];
+      const along = [cell - SIZE, cell + SIZE];
+      if (across.some((c) => marks[c] === Mark.HIT)) return across;
+      return along.some((c) => marks[c] === Mark.HIT) ? along : [...across, ...along];
+    })
     .filter((cell) => marks[cell] === Mark.UNKNOWN);
 }
 

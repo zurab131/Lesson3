@@ -4,8 +4,9 @@ import { Mark } from '../engine/match';
 import { createRandom } from '../engine/prng';
 import { LEVELS, type Level } from '../engine/robot';
 import { dictionaries, fill, formatTime, resolveLanguage, type Strings } from '../i18n';
-import { MANIFEST } from '../library/manifest';
-import { shelf } from '../library/shelf';
+import type { Catalog } from '../library/catalog';
+import catalog from '../library/catalog.json';
+import { libraryIcons, libraryView } from '../library/view';
 import { inviteLink } from '../net/address';
 import { OnlineRoom, type Ticket, type Wish } from '../net/client';
 import { CODE_LENGTH, isCode, type Fault, type RoomState } from '../net/protocol';
@@ -18,6 +19,7 @@ import { parseStats, recordFriend, recordRobot, type Stats, type Tally } from '.
 import { hasEffects, isSoft, parseSettings, THEMES, type Settings } from '../state/settings';
 import type { Clock } from '../state/stopwatch';
 import { BattleScreen, type Online } from './battle-screen';
+import { logoSvg } from './brand';
 import { clear, h } from './dom';
 import { icon, useSoftIcons } from './icons';
 import { markPicture, shipPicture } from './sea';
@@ -42,7 +44,8 @@ type Toggle = 'sound' | 'vibration' | 'showTimer' | 'aim' | 'reduceMotion';
 type Screen = 'home' | 'tiers' | 'library' | 'setup' | 'battle' | 'lobby' | 'room';
 
 /** Номер этой игры в каталоге серии. */
-const GAME_ID = 'G005';
+/** Что общая витрина знает об этой сборке. В магазинной сборке testBuild станет false. */
+const SHELF = { catalog: catalog as Catalog, current: 'g005', store: 'android', testBuild: true } as const;
 /** Робот отвечает не сразу: за его выстрелом можно уследить. */
 const THINK_MS = 950;
 
@@ -200,8 +203,8 @@ export class FleetApp {
         this.canContinue ? button(t.continue, () => this.resumeDuel(), t.tiers[this.duel!.level], main === 'continue' ? 'primary' : '') : null,
         button(t.robot, () => this.showTiers(), '', main === 'robot' ? 'primary' : ''),
         this.ticket ? null : button(t.friend, () => this.showLobby()),
+        h('button', { class: 'button shelf-button', onclick: () => this.showLibrary() }, libraryIcons(SHELF), t.library),
         h('div', { class: 'menu-row' }, button(t.settings, () => this.openSettings(), '', 'quiet'), button(t.help, () => this.openHelp(), '', 'quiet')),
-        button(t.library, () => this.showLibrary(), '', 'quiet'),
       ),
     );
     this.show('home', h('main', { class: 'screen home' }, cover));
@@ -245,11 +248,13 @@ export class FleetApp {
     this.show('tiers', this.page(t.chooseTier, () => this.showHome(), ...LEVELS.map(card), h('p', { class: 'hint' }, t.tierRules)));
   }
 
-  /** Полка других игр серии, канон R01. Партию не трогает. */
+  /** «Наши игры»: одна витрина на всю серию, правило G-CELL-R01. Партию не трогает. */
   private showLibrary(): void {
-    const t = this.text;
-    const cards = shelf(MANIFEST, { current: GAME_ID, language: this.language, store: 'android', labels: { here: t.here, soon: t.soon, open: t.openStore } });
-    this.show('library', this.page(t.library, () => this.showHome(), h('p', { class: 'hint' }, t.libraryHint), ...cards));
+    const logo = h('div', { class: 'library-logo' });
+    logo.innerHTML = logoSvg(this.settings.theme === 'dark');
+    const open = (url: string) => void window.open(url, '_blank');
+    const view = libraryView({ ...SHELF, language: this.language, still: this.isCalm, button: 'button primary', open });
+    this.show('library', this.page(this.text.library, () => this.showHome(), logo, view));
   }
 
   // Партия с роботом

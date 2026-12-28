@@ -52,4 +52,5 @@ VITE_SERVER_URL=wss://адрес-сервера/ws npm run android:apk
 - `src/net` — разговор телефона с сервером. `server` — комнаты и сам сервер.
 - `src/state` — партия с роботом, сохранение, победы, настройки.
 - `src/ui`, `src/art` — экраны и рисунки.
+- `src/library` — витрина «Наши игры», одна на всю серию. Менять её только вместе во всех играх: [правила](src/library/README.md).
 - `docs` — [решения](docs/DECISIONS.md), [онлайн](docs/ONLINE.md), [что проверено](docs/TEST_REPORT.md), [проверка на телефоне](docs/PHONE_CHECKLIST.md), [лицензии](docs/ASSETS_LICENSES.md), [что дальше](docs/CHECKPOINT.md).

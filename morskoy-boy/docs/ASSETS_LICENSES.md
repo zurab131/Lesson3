@@ -8,14 +8,14 @@
 | Корабли и отметки | `src/ui/sea.ts` |
 | Значки кнопок, брызги | `src/ui/icons.ts`, `src/ui/effects.ts` |
 | Сигналы | `src/platform/feedback.ts`, звуковых файлов нет |
-| Значки игр на полке | `src/library/icons.ts`, временные рисунки |
+| Общая витрина: значки и снимки полей всех игр | `src/library`, из игр GRIDMORO |
 | Знак GRIDMORO, значок, заставка | `src/ui/brand.ts`, `tools/make-icon.mjs`, по материалам владельца |
 
 ## Чужое, входит в APK
 
 | Компонент | Лицензия |
 |---|---|
-| Шрифты Unbounded, Manrope, Inter | SIL OFL 1.1 |
+| Шрифты Manrope, Inter | SIL OFL 1.1 |
 | Capacitor core, android, app, preferences, haptics | MIT |
 | Библиотеки AndroidX | Apache 2.0 |
 

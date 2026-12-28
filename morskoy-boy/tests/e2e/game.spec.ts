@@ -61,14 +61,21 @@ async function center(target: Locator) {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
-test('заставка стоит около двух секунд и держит касания', async ({ page }) => {
+test('заставка сама уходит примерно через две секунды', async ({ page }) => {
   await page.goto('/');
   const started = Date.now();
   await expect(page.locator('.splash')).toHaveCount(1);
-  const at = await center(button(page, 'Играть с роботом'));
-  await page.touchscreen.tap(at.x, at.y);
   await expect(page.locator('.splash')).toHaveCount(0);
   expect(Date.now() - started).toBeGreaterThan(1200);
+  await expect(page.locator('.home')).toBeVisible();
+});
+
+test('заставка уходит от касания, кнопка под ней не нажимается', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.splash')).toHaveCount(1);
+  const at = await center(button(page, 'Играть с роботом'));
+  await page.touchscreen.tap(at.x, at.y);
+  await expect(page.locator('.splash')).toHaveCount(0, { timeout: 600 });
   await expect(page.locator('.home')).toBeVisible();
 });
 
@@ -229,13 +236,6 @@ test('без сети партия с роботом идёт', async ({ page, c
   await page.locator('.tier').nth(2).tap();
   await button(page, 'В бой').tap();
   await expect(status(page)).toContainText('Ваш ход', { timeout: 20_000 });
-});
-
-test('библиотека: пять игр, эта отмечена', async ({ page }) => {
-  await page.goto('/');
-  await button(page, 'Библиотека GRIDMORO').tap();
-  await expect(page.getByText('Вы здесь')).toHaveCount(1);
-  await expect(page.locator('.screen')).toContainText('Морской бой');
 });
 
 // Партия с другом: две страницы и настоящий сервер.
