@@ -22,7 +22,6 @@ export const en: Strings = {
   start: 'Start',
   daysNow: 'Days in a row',
   damaged: 'Your last game could not be opened. Your journey, medals and settings are safe.',
-  offerTitle: 'Hints',
   of: 'of',
 
   level: 'Level',
@@ -47,10 +46,8 @@ export const en: Strings = {
   newYes: 'Start',
   undo: 'Undo',
   erase: 'Erase',
-  eraseAll: 'Erase all',
   hint: 'Hint',
   gap: 'All stations are linked, but some cells are empty',
-  gapHint: 'Lines must pass through every cell. The empty ones are marked: take one of the lines the long way round.',
 
   cell: (row, column) => `Row ${row}, column ${column}`,
   cellEmpty: 'empty',

@@ -145,13 +145,13 @@ class Stage {
     c.globalAlpha = 1;
   }
   /** Дорожка света на воде. */
-  glitter(x: number, y: number, bottom: number, on: number): void {
+  glitter(x: number, y: number, bottom: number, on: number, spread = 1): void {
     const { c, tint, u } = this;
     c.fillStyle = tint.lamp;
     const rows = 9;
     for (let i = 0; i < rows; i++) {
       const t = i / rows;
-      const wide = u * (4 + 13 * t) * (0.75 + 0.25 * Math.sin(this.time * 2 + i * 1.7));
+      const wide = spread * u * (4 + 13 * t) * (0.75 + 0.25 * Math.sin(this.time * 2 + i * 1.7));
       c.globalAlpha = on * (0.62 - t * 0.5);
       c.fillRect(x - wide / 2 + Math.sin(this.time + i) * u, y + (bottom - y) * t, wide, Math.max(1, u * 1.1));
     }
@@ -403,7 +403,7 @@ export function drawChapter(c: Ctx, w: number, h: number, chapter: number, light
     const sea = h * 0.7;
     s.sky(sea);
     s.sea(sea);
-    s.glitter(w * 0.6, sea + 3 * u, h, light);
+    s.glitter(w * 0.27, sea + 3 * u, h, light, 2.4);
     s.shape(tint.near, w * 0.5, h, w * 0.54, sea + 2 * u, w * 0.6, sea - 4 * u, w * 0.7, sea - 3 * u, w * 0.8, sea + 6 * u, w * 0.9, h);
     s.lighthouse(w * 0.64, sea - 2 * u, u * 0.92, light);
     // Туман редеет, когда зажигается маяк.

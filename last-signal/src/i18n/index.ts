@@ -30,7 +30,6 @@ export interface Strings {
   start: string;
   daysNow: string;
   damaged: string;
-  offerTitle: string;
   of: string;
 
   level: string;
@@ -55,10 +54,8 @@ export interface Strings {
   newYes: string;
   undo: string;
   erase: string;
-  eraseAll: string;
   hint: string;
   gap: string;
-  gapHint: string;
 
   cell: (row: number, column: number) => string;
   cellEmpty: string;
