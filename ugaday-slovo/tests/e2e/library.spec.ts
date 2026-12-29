@@ -31,29 +31,29 @@ async function shelf(page: Page, published = false) {
 }
 const opened = (page: Page) => page.evaluate(() => document.documentElement.dataset.opened);
 
-test('«Наши игры»: пять других игр можно скачать, лишней отметки «Вы здесь» нет', async ({ page }) => {
+test('«Наши игры»: вся серия на полке, своя отмечена', async ({ page }) => {
   await shelf(page);
-  await expect(page.locator('.library-item span')).toHaveText(['Сапёр', 'Шарики', 'Судоку', 'Десятка', 'Морской бой']);
-  await expect(page.locator('.library-label')).toHaveCount(0);
-  await expect(page.locator('.library-card button')).toHaveText(['Скачать', 'Скачать', 'Скачать', 'Скачать', 'Скачать']);
+  await expect(page.locator('.library-item span')).toHaveText(['Сапёр', 'Шарики', 'Судоку', 'Десятка', 'Морской бой', 'Угадай слово', 'Филворды']);
+  await expect(page.locator('.library-label')).toHaveText(['Вы здесь']);
+  await expect(page.locator('.library-card button')).toHaveText(['Скачать', 'Скачать', 'Скачать', 'Скачать', 'Скачать', 'Скачать']);
   // Все картинки действительно загрузились.
   await expect.poll(() => page.locator('.library img').evaluateAll((all) => all.every((i) => (i as HTMLImageElement).naturalWidth > 0))).toBe(true);
   expect(await opened(page)).toBeUndefined();
 });
 
-const links = catalog.games.map((g) => `${g.trial};`).join('');
+const links = catalog.games.filter((g) => g.gameId !== 'g006').map((g) => `${g.trial};`).join('');
 
 test('касание игры на полке сразу открывает её папку', async ({ page }) => {
   await shelf(page);
-  for (const name of ['Сапёр', 'Шарики', 'Судоку', 'Десятка', 'Морской бой']) await page.getByRole('button', { name: `${name}, Скачать` }).tap();
+  for (const name of ['Сапёр', 'Шарики', 'Судоку', 'Десятка', 'Морской бой', 'Филворды']) await page.getByRole('button', { name: `${name}, Скачать` }).tap();
   expect(await opened(page)).toBe(links);
 });
 
 test('карточка и кнопка «Скачать» открывают ту же папку, по одному разу', async ({ page }) => {
   await shelf(page);
-  for (const i of [0, 1, 2, 3, 4]) await page.locator('.library-card h2').nth(i).tap();
+  for (const i of [0, 1, 2, 3, 4, 6]) await page.locator('.library-card h2').nth(i).tap();
   expect(await opened(page)).toBe(links);
-  for (const name of ['Сапёр', 'Шарики', 'Судоку', 'Десятка', 'Морской бой']) await page.getByRole('button', { name: `Скачать: ${name}` }).tap();
+  for (const name of ['Сапёр', 'Шарики', 'Судоку', 'Десятка', 'Морской бой', 'Филворды']) await page.getByRole('button', { name: `Скачать: ${name}` }).tap();
   expect(await opened(page)).toBe(links + links);
 });
 

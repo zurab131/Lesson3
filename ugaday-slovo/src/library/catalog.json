@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogVersion": 4,
+  "catalogVersion": 6,
   "games": [
     {
       "gameId": "g001",
@@ -96,6 +96,44 @@
       "status": "coming_soon",
       "stores": {},
       "trial": "https://drive.google.com/drive/folders/1B3JMkAyEEH8RElAuLQHTJAafw_3dWul2"
+    },
+    {
+      "gameId": "g006",
+      "title": {
+        "ru": "Угадай слово",
+        "en": "Guess the Word"
+      },
+      "description": {
+        "ru": "Лето во дворе. Виселица на школьной доске: угадайте слово по буквам.",
+        "en": "Summer in the yard. Hangman on a chalkboard: guess the word letter by letter."
+      },
+      "categories": [
+        "words"
+      ],
+      "icon": "g006-icon.webp",
+      "screenshot": "g006-board.webp",
+      "status": "coming_soon",
+      "stores": {},
+      "trial": "https://drive.google.com/drive/folders/1CAt_VVttIduOKI4RLskPtMv8AcABu-S7"
+    },
+    {
+      "gameId": "g007",
+      "title": {
+        "ru": "Филворды",
+        "en": "Fillwords"
+      },
+      "description": {
+        "ru": "Библиотека слов. Ведите пальцем по буквам и заполните словами всё поле.",
+        "en": "A library of words. Trace the letters and fill the whole board with words."
+      },
+      "categories": [
+        "words"
+      ],
+      "icon": "g007-icon.webp",
+      "screenshot": "g007-board.webp",
+      "status": "coming_soon",
+      "stores": {},
+      "trial": "https://drive.google.com/drive/folders/1UXXazG0as1K4OqNRbplzA_uJzlWhdTzr"
     }
   ]
 }
