@@ -13,7 +13,7 @@ mkdirSync(out, { recursive: true });
 const server = await preview({ preview: { port: 4180, strictPort: true } });
 const url = 'http://localhost:4180/';
 const browser = await chromium.launch();
-const progress = Object.fromEntries(Array.from({ length: 17 }, (_, i) => [i, { bestMs: 60000, clean: i % 4 !== 1 }]));
+const progress = Object.fromEntries(Array.from({ length: 32 }, (_, i) => [i, { bestMs: 60000, clean: i % 4 !== 1 }]));
 
 async function phone(theme, locale, sharp = false, viewport = { width: 393, height: 780 }) {
   const context = await browser.newContext({
@@ -98,6 +98,12 @@ async function shots(theme, locale) {
   await page.evaluate(() => localStorage.removeItem('CapacitorStorage.game'));
   await page.reload();
   await page.waitForSelector('.splash', { state: 'detached' });
+  for (const [name, index] of [['14-daily', 0], ['15-album', 1], ['16-medals', 2]]) {
+    const words = [/^(Задача дня|Daily)/, /^(Альбом|Album)/, /^(Медали|Medals)/];
+    await page.locator('.menu .button', { hasText: words[index] }).tap();
+    await shot(name);
+    await page.locator('.bar .icon-button').first().tap();
+  }
   await journey(page).tap();
   await shot('2-levels');
   await page.locator('.level.next').tap();
@@ -125,10 +131,12 @@ async function shots(theme, locale) {
     }
     await hint(page).tap();
     await shot('8-hint-ad');
-    await go(page).tap();
+    await page.waitForTimeout(450);
+    await page.locator('.sheet.low .primary').tap();
     await shot('9-ad');
     await page.locator('.sheet .quiet').first().tap();
-    await page.locator('.advice .quiet').tap();
+    await page.waitForTimeout(450);
+    await page.locator('.sheet.low .quiet').tap();
   }
   // Ошибки на копии партии: в самой партии их нет.
   const kept = await page.evaluate(() => localStorage.getItem('CapacitorStorage.game'));

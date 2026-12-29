@@ -8,7 +8,9 @@
 | Пиксельные цифры, значки кнопок | `src/ui/icons.ts` |
 | Волна и циферблат из блёсток | `src/ui/effects.ts` |
 | Сигналы | `src/platform/feedback.ts`, звуковых файлов нет |
-| 30 уровней | `tools/make-levels.ts` |
+| 100 уровней | `tools/make-levels.ts`, `tools/make-journey.ts` |
+| 20 картин альбома, медали, дорога путешествия | `src/art/pictures.ts`, `medals.ts`, `road.ts` |
+| Мелодии «Маятник», «Дождь за окном», «Лампа» | `src/platform/score.ts`, `music.ts`: ноты пишет код, звуковых файлов нет |
 | Иконки и снимки игр серии | `src/library/assets/`, общая витрина владельца |
 | Знак GRIDMORO, значок, заставка | `src/ui/brand.ts`, `tools/make-icon.mjs`, по материалам владельца |
 
@@ -16,8 +18,7 @@
 
 | Компонент | Лицензия |
 |---|---|
-| Шрифт Unbounded 600, заголовки (`@fontsource/unbounded` 6.0.0, лежит внутри APK) | SIL OFL 1.1 |
-| Шрифт Manrope на заставке и контуры его цифр и букв | SIL OFL 1.1 |
+| Шрифт Manrope Bold: заголовки, заставка, контуры цифр и букв | SIL OFL 1.1 |
 | Шрифт Inter | SIL OFL 1.1 |
 | Capacitor core, android 9.2.1; app, preferences 9.0.3; haptics 9.0.0 | MIT |
 | Библиотеки AndroidX (`android/variables.gradle`) | Apache 2.0 |

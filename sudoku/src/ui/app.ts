@@ -234,7 +234,7 @@ export class SudokuApp {
       screen,
       h(
         'main',
-        { class: `screen page ${screen}` },
+        { class: `screen page page-${screen}` },
         h(
           'div',
           { class: 'bar' },

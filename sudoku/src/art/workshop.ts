@@ -257,6 +257,8 @@ function pixelHome(width: number, height: number, bench: number, scale: number):
   const middle = Math.round(p.width / 2);
   const y = Math.round(bench / PIXEL);
   const roomy = scale > 0.8;
+  /** Окну и часам на стене нужна высота. На низком экране их нет, чтобы не залезли на заголовок. */
+  const high = scale > 0.88;
   p.sky(y, ['#f6ecd6', '#f3e6cb', '#ecdcbc']);
   // Обои в тонкую полоску.
   for (let x = middle % 9; x < p.width; x += 9) for (let row = 0; row < y; row += 3) p.rect(x, row, 1, 1, '#e2cfa8');
@@ -265,28 +267,30 @@ function pixelHome(width: number, height: number, bench: number, scale: number):
   // Утреннее окно.
   const side = Math.min(middle - 16, 46);
   const [wx, wy] = [middle - side - 13, y - 52];
-  p.rect(wx - 2, wy - 2, 30, 38, WOOD.B);
-  p.rect(wx, wy, 26, 34, '#a9d3dc');
-  p.rect(wx, wy + 12, 26, 12, '#c6e2de');
-  p.rect(wx, wy + 22, 26, 12, '#f3e2b8');
-  p.disc(wx + 19, wy + 9, 4, '#fff0b0');
-  p.rect(wx, wy + 27, 9, 7, '#c58b62');
-  p.rect(wx + 9, wy + 24, 8, 10, '#a9714d');
-  p.rect(wx + 17, wy + 28, 9, 6, '#d09b6f');
-  p.rect(wx + 12, wy, 2, 34, WOOD.L);
-  p.rect(wx, wy + 15, 26, 2, WOOD.L);
-  p.rect(wx - 4, wy + 36, 34, 3, WOOD.L);
-  p.rect(wx - 4, wy + 39, 34, 1, WOOD.K);
+  if (high) {
+    p.rect(wx - 2, wy - 2, 30, 38, WOOD.B);
+    p.rect(wx, wy, 26, 34, '#a9d3dc');
+    p.rect(wx, wy + 12, 26, 12, '#c6e2de');
+    p.rect(wx, wy + 22, 26, 12, '#f3e2b8');
+    p.disc(wx + 19, wy + 9, 4, '#fff0b0');
+    p.rect(wx, wy + 27, 9, 7, '#c58b62');
+    p.rect(wx + 9, wy + 24, 8, 10, '#a9714d');
+    p.rect(wx + 17, wy + 28, 9, 6, '#d09b6f');
+    p.rect(wx + 12, wy, 2, 34, WOOD.L);
+    p.rect(wx, wy + 15, 26, 2, WOOD.L);
+    p.rect(wx - 4, wy + 36, 34, 3, WOOD.L);
+    p.rect(wx - 4, wy + 39, 34, 1, WOOD.K);
 
-  // Часы на стене и полка.
-  const cx = middle + side + 1;
-  clockFace(p, cx, y - 43, 9);
-  p.rect(cx - 14, y - 26, 28, 2, WOOD.L);
-  p.rect(cx - 14, y - 24, 28, 1, WOOD.K);
-  p.rect(cx - 10, y - 32, 5, 6, WOOD.R);
-  p.rect(cx - 9, y - 31, 3, 3, WOOD.F);
-  p.disc(cx + 6, y - 30, 3, WOOD.G);
-  p.disc(cx + 6, y - 30, 1, WOOD.F);
+    // Часы на стене и полка.
+    const cx = middle + side + 1;
+    clockFace(p, cx, y - 43, 9);
+    p.rect(cx - 14, y - 26, 28, 2, WOOD.L);
+    p.rect(cx - 14, y - 24, 28, 1, WOOD.K);
+    p.rect(cx - 10, y - 32, 5, 6, WOOD.R);
+    p.rect(cx - 9, y - 31, 3, 3, WOOD.F);
+    p.disc(cx + 6, y - 30, 3, WOOD.G);
+    p.disc(cx + 6, y - 30, 1, WOOD.F);
+  }
 
   // Верстак.
   p.rect(0, y, p.width, 5, WOOD.L);
@@ -298,7 +302,7 @@ function pixelHome(width: number, height: number, bench: number, scale: number):
   }
 
   // Лампа.
-  if (roomy || side > 40) {
+  if (roomy || side > 40 || (!high && scale > 0.42)) {
     const lx = middle + 24;
     p.rect(lx - 1, y - 2, 12, 2, WOOD.D);
     p.rect(lx + 5, y - 22, 2, 20, WOOD.D);

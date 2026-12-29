@@ -59,16 +59,16 @@ for (const width of [320, 360, 393, 412, 600]) {
   }
 }
 
-test('QA-03: заголовки набраны Unbounded 600 из файлов игры, текст — Inter', async ({ page }) => {
+test('QA-03: заголовки набраны Manrope Bold из файлов игры, текст — Inter', async ({ page }) => {
   await page.goto('/');
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   const look = (q: string) => page.locator(q).first().evaluate((e) => [getComputedStyle(e).fontFamily.split(',')[0]!.replace(/["']/g, ''), getComputedStyle(e).fontWeight]);
-  expect(await look('h1')).toEqual(['Unbounded', '600']);
+  expect(await look('h1')).toEqual(['Manrope', '700']);
   expect(await look('.hero p')).toEqual(['Inter', '600']);
   const loaded = await page.evaluate(() => [...document.fonts].filter((f) => f.status === 'loaded').map((f) => `${f.family.replace(/["']/g, '')} ${f.weight}`));
-  expect(loaded).toContain('Unbounded 600');
+  expect(loaded).toContain('Manrope 700');
   await page.locator('.menu .button', { hasText: /^Настройки/ }).tap();
-  expect(await look('.panel h2')).toEqual(['Unbounded', '600']);
+  expect(await look('.panel h2')).toEqual(['Manrope', '700']);
 });
 
 test('QA-04: порядок меню по статье 10', async ({ page }) => {
@@ -78,7 +78,7 @@ test('QA-04: порядок меню по статье 10', async ({ page }) => 
   await page.locator('[data-key="1"]').tap();
   await button(page, 'Назад').tap();
   const names = await page.locator('.menu .button').evaluateAll((l) => l.map((e) => (e.matches('.shelf-button') ? e : e.firstChild!).textContent));
-  expect(names).toEqual(['Продолжить', 'Путешествие', 'Играть', 'Наши игры', 'Настройки', 'Как играть']);
+  expect(names).toEqual(['Продолжить', 'Путешествие', 'Задача дня', 'Играть', 'Наши игры', 'Альбом', 'Медали', 'Настройки', 'Как играть']);
 });
 
 test('Новое правило: шестая и седьмая ошибки не заканчивают игру', async ({ page }) => {
@@ -91,11 +91,12 @@ test('Новое правило: шестая и седьмая ошибки н�
     await page.locator(`[data-key="${(solution[c]! % 9) + 1}"]`).tap();
     if (i < 2) continue;
     await expect(page.locator('.result')).toHaveCount(0);
-    await expect(page.locator('.choice')).toContainText(`Ошибка ${i + 1}`);
+    await expect(page.locator('.sheet.low')).toContainText('Сердечки закончились');
+    expect((await saved(page)).mistakes).toHaveLength(i + 1);
     await page.waitForTimeout(450);
-    await button(page, 'Продолжить за рекламу').tap();
-    await button(page, 'Готово').tap({ timeout: 8000 });
-    await expect(page.locator('.choice')).toHaveCount(0);
+    await button(page, 'Посмотреть рекламу и продолжить').tap();
+    await button(page, 'Досмотрено, награда').tap();
+    await expect(page.locator('.sheet.low')).toHaveCount(0);
   }
 });
 
@@ -112,8 +113,8 @@ async function toChoice(page: Page) {
   for (let i = 0; i < 3; i++) await miss(page, i);
   await page.waitForTimeout(450);
 }
-const choice = (page: Page) => page.locator('.choice');
-const ad = (page: Page) => page.getByRole('dialog', { name: 'Здесь будет реклама' });
+const choice = (page: Page) => page.locator('.sheet.low');
+const ad = (page: Page) => page.getByRole('dialog', { name: 'Тестовая реклама' });
 const hide = (page: Page, state: 'hidden' | 'visible') =>
   page.evaluate((s) => {
     Object.defineProperty(document, 'visibilityState', { value: s, configurable: true });
@@ -123,11 +124,11 @@ const hide = (page: Page, state: 'hidden' | 'visible') =>
 test('закрытый ролик возвращает к выбору: кнопкой, «Назад» и повторно', async ({ page }) => {
   await toChoice(page);
   for (const close of [() => button(page, 'Закрыть без награды').tap(), () => page.keyboard.press('Escape')]) {
-    await button(page, 'Продолжить за рекламу').tap();
+    await button(page, 'Посмотреть рекламу и продолжить').tap();
     await expect(ad(page)).toBeVisible();
     await close();
     await expect(ad(page)).toHaveCount(0);
-    await expect(choice(page)).toContainText('Ошибка 3');
+    await expect(choice(page)).toContainText('Сердечки закончились');
     expect((await saved(page)).extra).toBe(0);
     await page.waitForTimeout(450);
   }
@@ -136,25 +137,24 @@ test('закрытый ролик возвращает к выбору: кноп
 
 test('двойное касание просит один ролик и выдаёт одну попытку', async ({ page }) => {
   await toChoice(page);
-  await button(page, 'Продолжить за рекламу').evaluate((e: HTMLElement) => { e.click(); e.click(); });
+  await button(page, 'Посмотреть рекламу и продолжить').evaluate((e: HTMLElement) => { e.click(); e.click(); });
   await expect(page.locator('.sheet')).toHaveCount(1);
-  await expect(button(page, 'Готово')).toBeEnabled({ timeout: 8000 });
-  await button(page, 'Готово').evaluate((e: HTMLElement) => { e.click(); e.click(); });
+  await button(page, 'Досмотрено, награда').evaluate((e: HTMLElement) => { e.click(); e.click(); });
   await expect(page.locator('.keypad')).toBeVisible();
   expect(await saved(page)).toMatchObject({ extra: 1 });
   await miss(page, 3);
-  await expect(choice(page)).toContainText('Ошибка 4');
+  await expect(choice(page)).toContainText('Сердечки закончились');
 });
 
 test('рекламы нет: партия ждёт решения, отказом это не считается', async ({ page }) => {
   await toChoice(page);
-  await button(page, 'Продолжить за рекламу').tap();
-  await button(page, 'Проверка: рекламы нет').tap();
+  await button(page, 'Посмотреть рекламу и продолжить').tap();
+  await button(page, 'Рекламы нет').tap();
   await expect(choice(page)).toContainText('Реклама сейчас недоступна');
   expect(await saved(page)).toMatchObject({ extra: 0 });
   await page.waitForTimeout(450);
-  await button(page, 'Продолжить за рекламу').tap();
-  await button(page, 'Готово').tap({ timeout: 8000 });
+  await button(page, 'Посмотреть рекламу и продолжить').tap();
+  await button(page, 'Досмотрено, награда').tap();
   await expect(page.locator('.keypad')).toBeVisible();
   expect(await saved(page)).toMatchObject({ extra: 1 });
 });
@@ -165,27 +165,26 @@ test('выбор переживает фон, поворот, главный э�
   const before = await board();
   await hide(page, 'hidden');
   await hide(page, 'visible');
-  await button(page, 'Продолжить').first().tap();
   await expect(choice(page)).toBeVisible();
   await page.setViewportSize({ width: 780, height: 360 });
   await expect(choice(page)).toBeVisible();
   await page.setViewportSize({ width: 393, height: 780 });
   await button(page, 'Назад').tap();
   await page.locator('.menu .primary').tap();
-  await expect(choice(page)).toContainText('Ошибка 3');
+  await expect(choice(page)).toContainText('Сердечки закончились');
   await page.waitForTimeout(450);
-  await button(page, 'Продолжить за рекламу').tap();
-  // В фоне отсчёт ролика стоит.
+  await button(page, 'Посмотреть рекламу и продолжить').tap();
+  // Уход в фон во время ролика его не завершает и награды не даёт.
   await hide(page, 'hidden');
-  const count = await page.locator('.ad-count').textContent();
-  await page.waitForTimeout(2200);
-  await expect(page.locator('.ad-count')).toHaveText(count!);
   await hide(page, 'visible');
+  await expect(ad(page)).toBeVisible();
+  expect(await saved(page)).toMatchObject({ extra: 0, asked: 1, pending: { prize: 'attempt' } });
   await page.reload();
   await page.locator('.menu .primary').tap();
-  await expect(choice(page)).toContainText('Ошибка 3');
+  await expect(choice(page)).toContainText('Сердечки закончились');
   expect(await board()).toEqual(before);
   expect(await saved(page)).toMatchObject({ extra: 0 });
+  await expect(ad(page), 'реклама сама не запускается').toHaveCount(0);
 });
 
 test('законченная игра не возвращается, то же поле начинается заново', async ({ page }) => {
@@ -222,23 +221,23 @@ test('подсказки: отказ и закрытый ролик ничего
     await take();
   }
   await hint.tap();
-  await expect(choice(page)).toContainText('Бесплатные подсказки закончились');
-  await button(page, 'Продолжить без подсказки').tap();
+  await expect(choice(page)).toContainText('Советы закончились');
+  await button(page, 'Продолжить без совета').tap();
   await expect(page.locator('.keypad')).toBeVisible();
   await hint.tap();
-  await button(page, 'Получить подсказку за рекламу').tap();
+  await button(page, 'Посмотреть рекламу и получить совет').tap();
   await button(page, 'Закрыть без награды').tap();
-  await button(page, 'Получить подсказку за рекламу').tap();
-  await button(page, 'Проверка: рекламы нет').tap();
+  await button(page, 'Посмотреть рекламу и получить совет').tap();
+  await button(page, 'Рекламы нет').tap();
   await expect(choice(page)).toContainText('Реклама сейчас недоступна');
   expect(await saved(page)).toMatchObject({ hints: 3, hintExtra: 0, mistakes: [], extra: 0 });
   for (let n = 1; n <= 2; n++) {
-    await button(page, 'Получить подсказку за рекламу').tap();
-    await button(page, 'Готово').tap({ timeout: 8000 });
+    await button(page, 'Посмотреть рекламу и получить совет').tap();
+    await button(page, 'Досмотрено, награда').tap();
     await take();
     expect(await saved(page)).toMatchObject({ hints: 3 + n, hintExtra: n, mistakes: [], extra: 0 });
     await hint.tap();
-    await expect(choice(page)).toContainText('Бесплатные подсказки закончились');
+    await expect(choice(page)).toContainText('Советы закончились');
   }
 });
 

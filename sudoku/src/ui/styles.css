@@ -539,7 +539,7 @@ h2:focus-visible { outline: none; }
 .scroll { flex: 1 1 0; min-height: 0; overflow-x: hidden; overflow-y: auto; padding: 6px 6px calc(24px + env(safe-area-inset-bottom, 0px)); }
 .scroll > * { max-width: 420px; margin-left: auto; margin-right: auto; }
 /* Дорога на сто уровней */
-.levels .scroll { padding: 0; }
+.page-levels .scroll { padding: 0; }
 .scroll > .map { position: relative; max-width: none; overflow: hidden; }
 .map > :not(.backdrop) { position: absolute; z-index: 1; }
 .road { overflow: hidden; }
@@ -769,6 +769,7 @@ button.photo:disabled { color: var(--quiet); }
   .cover { padding-top: calc(16px + env(safe-area-inset-top, 0px)); padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
   .hero h1 { font-size: min(2.25rem, 12vw); }
   .hero p { font-size: 1.0625rem; }
+  .land { flex-basis: 88px; }
   .cover .menu { grid-gap: 8px; margin-top: 12px; }
   .cover .button { min-height: 50px; }
 }

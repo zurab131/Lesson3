@@ -3,6 +3,7 @@ import { completedUnits, digitsLeft, isFixed, isFullWrong, isWrong, showsWrong, 
 import { findReasoning, type Clearing, type Reasoning } from '../engine/logic';
 import type { Deduction } from '../engine/solver';
 import { clearingText, formatTime, modeName, type Strings } from '../i18n';
+import { LEVEL_COUNT } from '../levels';
 import type { Cue } from '../platform/feedback';
 import type { AdResult } from '../canon/ads';
 import { HEARTS } from '../canon/rules';
@@ -402,7 +403,8 @@ export class GameScreen {
     this.element.classList.add('finished');
     const { text: t, session, on } = this;
     const won = session.status === 'won';
-    const heading = h('h2', { tabindex: '-1' }, won ? { free: t.solved, daily: t.dailySolved, level: t.won }[session.mode.kind] : t.gameOver);
+    const isLast = session.mode.kind === 'level' && session.mode.index === LEVEL_COUNT - 1;
+    const heading = h('h2', { tabindex: '-1' }, won ? { free: t.solved, daily: t.dailySolved, level: isLast ? t.allDone : t.won }[session.mode.kind] : t.gameOver);
     const details = h('p', {});
     if (won) {
       details.append(h('span', { class: 'timer' }, formatTime(session.elapsedMs)));
