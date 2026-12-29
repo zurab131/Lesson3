@@ -1,6 +1,6 @@
 {
   "name": "sudoku-g003",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "scripts": {
     "test": "vitest run",
     "dev": "vite",
