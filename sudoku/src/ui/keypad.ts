@@ -71,7 +71,8 @@ export class Keypad {
     });
     this.element.classList.toggle('noting', notes);
     this.notes.setAttribute('aria-pressed', String(notes));
-    this.hintBadge.replaceChildren(hints > 0 ? String(hints) : icon('play'));
+    this.hintBadge.textContent = hints > 0 ? String(hints) : '';
+    if (hints <= 0) this.hintBadge.append(icon('play'));
     const cost = hints > 0 ? `${t.hintsLeft} ${hints}` : t.forAd;
     this.hintBadge.setAttribute('aria-label', cost);
     this.hint.setAttribute('aria-label', `${t.hint}, ${cost}`);

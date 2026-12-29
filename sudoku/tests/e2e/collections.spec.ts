@@ -177,3 +177,12 @@ for (const [width, height] of [[320, 568], [360, 740], [393, 780], [412, 915], [
     expect((await page.locator('.menu').boundingBox())!.y).toBeGreaterThanOrEqual(land.y + land.height - 1);
   });
 }
+
+test('тестовая сборка ведёт себя как старый WebView, поле открывается', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-old-webview', 'yes');
+  expect(await page.evaluate(() => 'replaceChildren' in Element.prototype || 'at' in Array.prototype)).toBe(false);
+  await page.locator('.menu .button').first().tap();
+  await page.locator('.level').first().tap();
+  await expect(page.locator('.board .cell').first()).toBeVisible();
+});
