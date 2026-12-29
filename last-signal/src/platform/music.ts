@@ -23,7 +23,7 @@ export const BEATS = 4;
 export const BEAT: Readonly<Record<Track, number>> = { lighthouse: 60 / 60, surf: 60 / 54, ether: 60 / 70 };
 
 /** Выравнивает мелодии по громкости. */
-const LEVEL: Readonly<Record<Track, number>> = { lighthouse: 0.45, surf: 0.42, ether: 0.5 };
+const LEVEL: Readonly<Record<Track, number>> = { lighthouse: 1.28, surf: 1.34, ether: 1.35 };
 
 interface Chord {
   bass: number;
