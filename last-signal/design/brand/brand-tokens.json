@@ -1,0 +1,65 @@
+{
+  "version": "0.1-concept",
+  "working_name": "GRIDMORO",
+  "brand": {
+    "ink": "#183630",
+    "paper": "#F7F1E5",
+    "coral": "#F38465",
+    "muted": "#587369",
+    "line": "#DED9CB"
+  },
+  "games": {
+    "mines": {
+      "ru": "Сапёр",
+      "en": "Minesweeper",
+      "accent": "#AE4D3E",
+      "symbol": "Флажок и клетки"
+    },
+    "lines": {
+      "ru": "Шарики",
+      "en": "Color Lines",
+      "accent": "#6856A4",
+      "symbol": "Пять шаров в линию"
+    },
+    "sudoku": {
+      "ru": "Судоку",
+      "en": "Sudoku",
+      "accent": "#376A9B",
+      "symbol": "Цифры в сетке"
+    },
+    "words": {
+      "ru": "Поиск слов",
+      "en": "Word Search",
+      "accent": "#277A60",
+      "symbol": "Выделенное слово"
+    },
+    "crossword": {
+      "ru": "Кроссворд",
+      "en": "Crossword",
+      "accent": "#A97724",
+      "symbol": "Крестообразная сетка"
+    },
+    "hangman": {
+      "ru": "Угадай слово",
+      "en": "Hangman",
+      "accent": "#A25575",
+      "symbol": "Пропуски и вопрос"
+    },
+    "nonogram": {
+      "ru": "Нонограмма",
+      "en": "Nonogram",
+      "accent": "#426D72",
+      "symbol": "Пиксельный рисунок"
+    }
+  },
+  "typography": {
+    "heading": "Manrope Bold",
+    "body": "Inter Regular/Bold"
+  },
+  "motion_ms": {
+    "mark": 180,
+    "game": 550,
+    "max": 900
+  },
+  "status": "concept, not approved"
+}

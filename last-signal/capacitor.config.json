@@ -1,0 +1,8 @@
+{
+  "appId": "com.g009.lastsignal.dev",
+  "appName": "Last Signal",
+  "webDir": "dist",
+  "backgroundColor": "#f7f1e5",
+  "android": { "webContentsDebuggingEnabled": false },
+  "plugins": { "SystemBars": { "style": "LIGHT", "initialViewportFitValueHint": "cover" } }
+}

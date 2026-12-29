@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Знак GRIDMORO. Строится: tools/make-brand.py -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="288dp"
+    android:height="288dp"
+    android:viewportWidth="288"
+    android:viewportHeight="288">
+    <group android:translateX="67.2" android:translateY="67.2" android:scaleX="0.3" android:scaleY="0.3"><group android:translateX="50" android:translateY="48"><path android:fillColor="#183630" android:pathData="M38.73,44.01h98.58a38.73,38.73 0 0 1 38.73,38.73v98.58a38.73,38.73 0 0 1 -38.73,38.73h-98.58a38.73,38.73 0 0 1 -38.73,-38.73v-98.58a38.73,38.73 0 0 1 38.73,-38.73z" /></group></group>
+    <group android:translateX="67.2" android:translateY="67.2" android:scaleX="0.3" android:scaleY="0.3"><group android:translateX="50" android:translateY="48"><path android:fillColor="#183630" android:pathData="M38.73,260.53h98.58a38.73,38.73 0 0 1 38.73,38.73v98.58a38.73,38.73 0 0 1 -38.73,38.73h-98.58a38.73,38.73 0 0 1 -38.73,-38.73v-98.58a38.73,38.73 0 0 1 38.73,-38.73z" /></group></group>
+    <group android:translateX="67.2" android:translateY="67.2" android:scaleX="0.3" android:scaleY="0.3"><group android:translateX="50" android:translateY="48"><path android:fillColor="#183630" android:pathData="M255.25,260.53h98.58a38.73,38.73 0 0 1 38.73,38.73v98.58a38.73,38.73 0 0 1 -38.73,38.73h-98.58a38.73,38.73 0 0 1 -38.73,-38.73v-98.58a38.73,38.73 0 0 1 38.73,-38.73z" /></group></group>
+    <group android:translateX="67.2" android:translateY="67.2" android:scaleX="0.3" android:scaleY="0.3"><group android:translateX="50" android:translateY="48"><group android:translateX="225.32" android:translateY="-7.04" android:rotation="12" android:pivotX="88.02" android:pivotY="88.02"><path android:fillColor="#F38465" android:pathData="M38.73,0h98.58a38.73,38.73 0 0 1 38.73,38.73v98.58a38.73,38.73 0 0 1 -38.73,38.73h-98.58a38.73,38.73 0 0 1 -38.73,-38.73v-98.58a38.73,38.73 0 0 1 38.73,-38.73z" /></group></group></group>
+</vector>
