@@ -33,9 +33,9 @@ const opened = (page: Page) => page.evaluate(() => document.documentElement.data
 
 test('«Наши игры»: своя отмечена, остальные можно скачать', async ({ page }) => {
   await shelf(page);
-  await expect(page.locator('.library-item span')).toHaveText(['Сапёр', 'Шарики', 'Судоку', 'Десятка', 'Морской бой']);
+  await expect(page.locator('.library-item span')).toHaveText(['Сапёр', 'Шарики', 'Судоку', 'Десятка', 'Морской бой', 'Угадай слово', 'Филворды']);
   await expect(page.locator('.library-label')).toHaveText(['Вы здесь']);
-  await expect(page.locator('.library-card button')).toHaveText(['Скачать', 'Скачать', 'Скачать', 'Скачать']);
+  await expect(page.locator('.library-card button')).toHaveText(Array(6).fill('Скачать'));
   // Все картинки действительно загрузились.
   await expect.poll(() => page.locator('.library img').evaluateAll((all) => all.every((i) => (i as HTMLImageElement).naturalWidth > 0))).toBe(true);
   // Свою игру скачивать незачем: касание приводит к её карточке.
@@ -50,15 +50,15 @@ const links = others.map((g) => `${g.trial};`).join('');
 
 test('касание игры на полке сразу открывает её папку', async ({ page }) => {
   await shelf(page);
-  for (const name of ['Сапёр', 'Шарики', 'Судоку', 'Десятка']) await page.getByRole('button', { name: `${name}, Скачать` }).tap();
+  for (const name of ['Сапёр', 'Шарики', 'Судоку', 'Десятка', 'Угадай слово', 'Филворды']) await page.getByRole('button', { name: `${name}, Скачать` }).tap();
   expect(await opened(page)).toBe(links);
 });
 
 test('карточка и кнопка «Скачать» открывают ту же папку, по одному разу', async ({ page }) => {
   await shelf(page);
-  for (const i of [0, 1, 2, 3]) await page.locator('.library-card h2').nth(i).tap();
+  for (const i of [0, 1, 2, 3, 5, 6]) await page.locator('.library-card h2').nth(i).tap();
   expect(await opened(page)).toBe(links);
-  for (const name of ['Сапёр', 'Шарики', 'Судоку', 'Десятка']) await page.getByRole('button', { name: `Скачать: ${name}` }).tap();
+  for (const name of ['Сапёр', 'Шарики', 'Судоку', 'Десятка', 'Угадай слово', 'Филворды']) await page.getByRole('button', { name: `Скачать: ${name}` }).tap();
   expect(await opened(page)).toBe(links + links);
 });
 
@@ -139,6 +139,13 @@ for (const theme of ['light', 'dark', 'contrast', 'soft']) {
               return text.right > box.right + 1 || text.left < box.left - 1 || box.left < 0 || box.right > w + 0.5;
             }).map((e) => e.textContent), width);
           expect(bad, `${width} ×${scale}`).toEqual([]);
+          // Название переносится только между словами: строк не больше, чем слов.
+          const torn = await page.locator('.library-item span, .library-card h2').evaluateAll((all) => all.filter((e) => {
+            const range = document.createRange();
+            range.selectNodeContents(e);
+            return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size > e.textContent!.split(' ').length;
+          }).map((e) => e.textContent));
+          expect(torn, `${width} ×${scale}: разорванные названия`).toEqual([]);
           // Иконки одного ряда стоят на одной доске, даже если название заняло две строки.
           const rows = await page.locator('.library-item').evaluateAll((all) => all.map((e) => [
             e.getBoundingClientRect().top, e.querySelector('img')!.getBoundingClientRect().top - e.getBoundingClientRect().top,

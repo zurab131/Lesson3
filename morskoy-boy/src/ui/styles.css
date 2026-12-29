@@ -536,6 +536,9 @@ h2:focus-visible { outline: none; }
   --lib-board: var(--hull);
   --lib-board-edge: var(--hull-edge);
 }
+/* При крупном шрифте на узком экране название не должно рваться посреди слова. */
+.library .library-item span { font-size: min(1rem, 5.2vw); }
+.library .library-card h2 { font-size: min(1.375rem, 6vw); }
 .library-logo { width: 190px; margin: 2px auto 10px; }
 .library-logo svg { display: block; width: 100%; }
 
