@@ -1,4 +1,4 @@
-import { isGiven, isWrong, type Game } from '../engine/game';
+import { isGiven, showsWrong, type Game } from '../engine/game';
 import { boxOf, columnOf, rowOf, type Shape } from '../engine/grid';
 import type { Strings } from '../i18n';
 import { clear, h } from './dom';
@@ -37,7 +37,7 @@ export class BoardView {
       const value = game.values[cell]!;
       const mask = game.notes[cell]!;
       const given = isGiven(game, cell);
-      const wrong = isWrong(game, cell);
+      const wrong = showsWrong(game, cell);
       const look = `${value}.${mask}.${given}.${wrong}`;
       element.className = `cell${this.edges(cell)}${given ? ' given' : value ? ' own' : ''}${wrong ? ' wrong' : ''}${this.light(cell, value, focus)}`;
       element.setAttribute('aria-pressed', String(cell === focus.selected));

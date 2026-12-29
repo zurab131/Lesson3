@@ -1,10 +1,9 @@
+import { mustChoose, heartsLeft as left } from '../canon/rules';
 import { bit, shapeOf, type Shape } from './grid';
 import { candidates, findSolutions } from './solver';
 
 /** `stuck` — сердечки кончились, игрок решает: ещё одна попытка за рекламу или конец игры. `lost` — он выбрал конец, сами ошибки игру не заканчивают. */
 export type Status = 'playing' | 'stuck' | 'won' | 'lost';
-/** Третья ошибка забирает последнее сердечко и останавливает игру. */
-export const HEARTS = 3;
 
 /** Какой была клетка до хода. */
 export type Before = readonly [cell: number, value: number, notes: number];
@@ -22,9 +21,13 @@ export interface Game {
   readonly mistakes: readonly (readonly [cell: number, digit: number])[];
   /** Сколько раз игра продолжена за рекламу. */
   readonly extra: number;
+  /** В задаче дня сердечек нет: ошибки считаются, но игру не останавливают. */
+  readonly hearts: boolean;
+  /** Игрок просил не показывать ошибки: игра ничем не выдаёт, верна ли цифра. Бывает только без сердечек. */
+  readonly blind: boolean;
 }
 
-export function newGame(givens: readonly number[]): Game {
+export function newGame(givens: readonly number[], hearts = true): Game {
   const solutions = findSolutions(givens, 2);
   if (solutions.length !== 1) throw new Error('У поля должно быть ровно одно решение');
   return {
@@ -36,13 +39,15 @@ export function newGame(givens: readonly number[]): Game {
     history: [],
     mistakes: [],
     extra: 0,
+    hearts,
+    blind: false,
   };
 }
 
-export const heartsLeft = (game: Game): number => Math.max(0, HEARTS - game.mistakes.length);
+export const heartsLeft = (game: Game): number => left(game.mistakes.length, game.extra);
 
 export function statusOf(game: Game): Status {
-  if (game.mistakes.length >= HEARTS + game.extra) return 'stuck';
+  if (game.hearts && mustChoose(game.mistakes.length, game.extra)) return 'stuck';
   return game.values.every((value, cell) => value === game.solution[cell]) ? 'won' : 'playing';
 }
 
@@ -50,10 +55,16 @@ export const isGiven = (game: Game, cell: number): boolean => game.givens[cell] 
 export const isWrong = (game: Game, cell: number): boolean =>
   game.values[cell] !== 0 && game.values[cell] !== game.solution[cell];
 export const isRight = (game: Game, cell: number): boolean => game.values[cell] === game.solution[cell];
+/** Ошибка, которую игрок видит отмеченной. */
+export const showsWrong = (game: Game, cell: number): boolean => !game.blind && isWrong(game, cell);
+/** Цифру уже не поменять: она дана или верна, и это не секрет. */
+export const isFixed = (game: Game, cell: number): boolean => isGiven(game, cell) || (!game.blind && isRight(game, cell));
+/** Пустых клеток нет, но поле не решено. */
+export const isFullWrong = (game: Game): boolean => game.values.every(Boolean) && game.values.some((_, cell) => isWrong(game, cell));
 
-/** Сколько раз цифру ещё предстоит поставить. Ошибочные не в счёт. */
+/** Сколько раз цифру ещё предстоит поставить. Ошибочные не в счёт, но только если они показаны. */
 export const digitsLeft = (game: Game, digit: number): number =>
-  game.shape.size - game.values.filter((value, cell) => value === digit && isRight(game, cell)).length;
+  Math.max(0, game.shape.size - game.values.filter((value, cell) => value === digit && !showsWrong(game, cell)).length);
 
 /** Меняет клетки и запоминает, какими они были. */
 function change(game: Game, cells: readonly Before[]): Game {
@@ -74,8 +85,8 @@ function change(game: Game, cells: readonly Before[]): Game {
  * Верная цифра убирает такие же заметки у соседей, ошибочная ничего вокруг не трогает.
  */
 export function place(game: Game, cell: number, digit: number): Game {
-  if (statusOf(game) !== 'playing' || isRight(game, cell) || game.values[cell] === digit) return game;
-  const right = game.solution[cell] === digit;
+  if (statusOf(game) !== 'playing' || isFixed(game, cell) || game.values[cell] === digit) return game;
+  const right = game.blind || game.solution[cell] === digit;
   const cleared = right
     ? game.shape.peers[cell]!.map((peer): Before => [peer, game.values[peer]!, game.notes[peer]! & ~bit(digit)])
     : [];
@@ -86,6 +97,17 @@ export function place(game: Game, cell: number, digit: number): Game {
 
 /** Прощает ошибку, на которой игра остановилась: до следующей новой ошибки. Число продолжений не ограничено. */
 export const forgive = (game: Game): Game => (statusOf(game) === 'stuck' ? { ...game, extra: game.extra + 1 } : game);
+
+/** Прячет или показывает ошибки. Показанные ошибки записываются, поэтому звезды и рекорда уже не будет. */
+export function setBlind(game: Game, blind: boolean): Game {
+  if (game.hearts || game.blind === blind) return game;
+  if (blind) return { ...game, blind };
+  const known = new Set(game.mistakes.map(String));
+  const fresh = game.values.flatMap((digit, cell): [number, number][] =>
+    isWrong(game, cell) && !known.has(`${cell},${digit}`) ? [[cell, digit]] : [],
+  );
+  return { ...game, blind, mistakes: [...game.mistakes, ...fresh] };
+}
 
 /** Ставит или убирает заметку в пустой клетке. */
 export function toggleNote(game: Game, cell: number, digit: number): Game {
@@ -103,7 +125,7 @@ export function erase(game: Game, cell: number): Game {
 export function fillNotes(game: Game): Game {
   if (statusOf(game) !== 'playing') return game;
   // Ошибочные цифры в расчёт не идут, иначе заметки обманут.
-  const trusted = game.values.map((value, cell) => (isWrong(game, cell) ? 0 : value));
+  const trusted = game.values.map((value, cell) => (showsWrong(game, cell) ? 0 : value));
   const possible = candidates(game.shape, trusted);
   return change(game, game.values.map((value, cell): Before => [cell, value, value ? game.notes[cell]! : possible[cell]!]));
 }

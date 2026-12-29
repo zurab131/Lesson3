@@ -1,11 +1,12 @@
 import { wall } from '../art/workshop';
-import { completedUnits, isGiven, isRight, isWrong, type Game } from '../engine/game';
+import { completedUnits, digitsLeft, isFixed, isFullWrong, isWrong, showsWrong, type Game } from '../engine/game';
 import { findReasoning, type Clearing, type Reasoning } from '../engine/logic';
 import type { Deduction } from '../engine/solver';
 import { clearingText, formatTime, modeName, type Strings } from '../i18n';
 import type { Cue } from '../platform/feedback';
-import type { Prize, RewardResult } from '../platform/rewards';
-import type { Action, Session } from '../state/session';
+import type { AdResult } from '../canon/ads';
+import { HEARTS } from '../canon/rules';
+import type { Action, Prize, Session } from '../state/session';
 import { hasEffects, HOLD_MS, type Settings } from '../state/settings';
 import { BoardView } from './board';
 import { clear, h } from './dom';
@@ -30,8 +31,25 @@ export interface GameHandlers {
   cue(cue: Cue): void;
   next(): void;
   again(): void;
-  /** Показывает рекламу и отвечает, чем она кончилась. */
-  watchAd(prize: Prize): Promise<RewardResult>;
+  /** Показывает рекламу и отвечает, чем она кончилась. Награду, если она заслужена, уже выдали. */
+  watchAd(prize: Prize): Promise<AdResult>;
+  /** Карточка выбора внизу экрана: поле над ней видно. */
+  choose(choice: Choice): void;
+  dismissChoice(): void;
+}
+
+/** Выбор из двух. Он показан, пока игрок не решит. */
+export interface Choice {
+  title: string;
+  message: string;
+  main: string;
+  /** Главная кнопка включает ролик. */
+  ad: boolean;
+  run(): void;
+  refusal: string;
+  refuse(): void;
+  /** «Назад» телефона. */
+  back(): void;
 }
 
 /** Итог ждёт, пока соберётся циферблат. Касание пропускает ожидание. */
@@ -61,6 +79,8 @@ export class GameScreen {
   private finale = false;
   /** Ролик уже запрошен: второе касание второго не запросит. */
   private watching = false;
+  /** Открытую карточку совета можно закрыть касанием поля. */
+  private canDismiss = false;
   private backdrop: HTMLElement | null = null;
 
   constructor(
@@ -69,8 +89,11 @@ export class GameScreen {
     private readonly text: Strings,
     private readonly settings: Settings,
     private readonly calm: boolean,
-    /** Есть ли поле после этого. */
-    private readonly hasNext: boolean,
+    /** Куда ведёт кнопка после победы. */
+    private readonly nextLabel: string,
+    private readonly language: string,
+    /** Полоска с медалью или картиной под итогом. */
+    private readonly strip: () => HTMLElement | null,
     private readonly on: GameHandlers,
   ) {
     const t = text;
@@ -103,18 +126,22 @@ export class GameScreen {
           h('button', { class: 'icon-button pause', 'aria-label': t.pause, onclick: on.pause }, icon('pause')),
         ),
       ),
-      h('div', { class: 'subtitle' }, this.caption, this.hearts),
+      h('div', { class: 'subtitle' }, this.caption, session.game.hearts ? this.hearts : null),
       this.stage,
       this.dock,
     );
     this.effects = !calm && hasEffects(settings.theme) ? new Effects(this.element, settings.theme) : null;
     this.element.addEventListener('pointerdown', () => this.finale && this.showResult(), true);
     this.clockTimer = window.setInterval(() => this.tick(), 250);
-    if (session.isFinished) this.showResult();
-    else if (session.status === 'stuck') this.offerChance();
-    else this.showKeypad();
+    if (!session.isFinished) this.showKeypad();
     this.render();
     this.showCaption();
+  }
+
+  /** Экран на месте: показывает итог или выбор, на котором партия остановилась. */
+  begin(): void {
+    if (this.session.isFinished) this.showResult();
+    else if (this.session.status === 'stuck') this.offerChance();
   }
 
   /** Подбирает размер клетки под свободное место. */
@@ -138,6 +165,12 @@ export class GameScreen {
     window.clearTimeout(this.finaleTimer);
     this.cancelGesture();
     this.effects?.stop();
+  }
+
+  /** Пауза закрыта. Если партия ждала выбора, он снова на экране. */
+  uncover(): void {
+    this.cover(false);
+    if (this.session.status === 'stuck') this.offerChance();
   }
 
   /** Поле прячется на паузе, чтобы над ним не думали бесплатно. */
@@ -165,7 +198,7 @@ export class GameScreen {
     const { view, game } = this;
     this.closeHint();
     view.selected = cell;
-    if (view.locked !== null && !isRight(game, cell)) this.put(cell, view.locked);
+    if (view.locked !== null && !isFixed(game, cell)) this.put(cell, view.locked);
     else this.render();
   }
 
@@ -205,7 +238,7 @@ export class GameScreen {
 
   private put(cell: number, digit: number): void {
     const { game } = this;
-    if (isGiven(game, cell) || isRight(game, cell)) {
+    if (isFixed(game, cell)) {
       this.render();
       return;
     }
@@ -227,7 +260,7 @@ export class GameScreen {
     this.render();
     if (action.type !== 'place') {
       this.on.cue('note');
-    } else if (isWrong(game, action.cell)) {
+    } else if (showsWrong(game, action.cell)) {
       const fresh = game.mistakes.length > before.mistakes.length;
       this.say(fresh ? this.text.mistake : this.text.sameMistake);
       this.on.cue(session.isFinished ? 'over' : 'mistake');
@@ -238,69 +271,92 @@ export class GameScreen {
     this.on.changed();
     if (session.isFinished) this.finish();
     else if (session.status === 'stuck') this.offerChance();
+    else if (action.type === 'place' && game.blind && isFullWrong(game)) this.offerErrors(this.text.hasErrorText);
   }
 
   /** Сердечки кончились: ещё одна попытка за рекламу или конец игры. Игру заканчивает только сам игрок. */
   private offerChance(noAd = false): void {
     const { text: t, session, on } = this;
-    const end = () => {
-      if (this.watching) return;
-      session.giveUp();
-      on.cue('over');
-      on.changed();
-      this.finish();
-    };
-    const message = noAd ? t.noAdStuck : t.stuck.replace('%', String(session.game.mistakes.length));
-    this.guard(this.choice('stuck', message, t.continueForAd, () => this.earn('attempt'), t.giveUp, end));
+    this.canDismiss = false;
+    on.choose({
+      title: t.noHearts,
+      message: noAd ? t.noAd : t.noHeartsText,
+      main: t.tryForAd,
+      ad: true,
+      run: () => void this.earn('attempt'),
+      refusal: t.giveUp,
+      refuse: () => {
+        if (this.watching || session.status !== 'stuck') return;
+        session.giveUp();
+        on.dismissChoice();
+        on.cue('over');
+        on.changed();
+        this.finish();
+      },
+      back: on.back,
+    });
   }
 
   private offerHint(noAd = false): void {
     const { text: t } = this;
-    this.choice('advice', noAd ? t.noAdHint : t.noHints, t.hintForAd, () => this.earn('hint'), t.noHint, () => this.closeHint());
+    this.canDismiss = true;
+    this.on.choose({
+      title: t.noHints,
+      message: noAd ? t.noAdHint : t.noHintsText,
+      main: t.hintForAd,
+      ad: true,
+      run: () => void this.earn('hint'),
+      refusal: t.noHint,
+      refuse: () => this.closeHint(),
+      back: () => this.closeHint(),
+    });
+  }
+
+  /** Игрок просил не показывать ошибки, но без этого дальше не пройти. */
+  private offerErrors(message: string): void {
+    const { text: t } = this;
+    this.canDismiss = true;
+    this.on.choose({
+      title: t.hasError,
+      message,
+      main: t.revealErrors,
+      ad: false,
+      run: () => {
+        this.closeHint();
+        this.session.setBlind(false);
+        this.view.selected = this.game.values.findIndex((_, cell) => isWrong(this.game, cell));
+        this.on.cue('mistake');
+        this.render();
+        this.on.changed();
+      },
+      refusal: t.searchAlone,
+      refuse: () => this.closeHint(),
+      back: () => this.closeHint(),
+    });
   }
 
   private async earn(prize: Prize): Promise<void> {
-    const { session, on } = this;
-    const ticket = session.ask(prize);
-    if (!ticket || this.watching) return;
+    if (this.watching) return;
     this.watching = true;
-    const result = await on.watchAd(prize);
+    const result = await this.on.watchAd(prize);
     this.watching = false;
-    if (result === 'earned' && session.redeem(ticket)) {
-      on.changed();
-      this.showKeypad();
+    if (result === 'busy') return;
+    if (result === 'rewarded') {
+      this.canDismiss = false;
       this.render();
       if (prize === 'hint') this.openHint();
     } else if (prize === 'attempt') {
-      this.offerChance(result === 'unavailable');
+      this.offerChance(result !== 'cancelled');
     } else {
-      this.offerHint(result === 'unavailable');
+      this.offerHint(result !== 'cancelled');
     }
-  }
-
-  /**
-   * Выбор за рекламу или без неё. Карточка растёт вверх, поле под ней не сдвигается.
-   * Третьей кнопкой, между этими двумя, встанет будущая покупка «Играть без рекламы».
-   */
-  private choice(kind: 'advice' | 'stuck', message: string, ad: string, watch: () => void, refusal: string, refuse: () => void): HTMLElement {
-    clear(this.dock);
-    const main = h('button', { class: 'button primary', onclick: watch }, icon('play'), h('span', {}, ad));
-    const card = h(
-      'section',
-      { class: `choice ${kind}` },
-      h('p', { role: 'status' }, message),
-      h('div', { class: 'menu' }, main, h('button', { class: 'button quiet', onclick: refuse }, refusal)),
-    );
-    this.dock.append(card);
-    main.focus({ preventScroll: true });
-    return card;
   }
 
   /** Верная цифра: закончена ли с ней область или сама цифра. */
   private right(cell: number): void {
     const { game, view } = this;
     const digit = game.values[cell]!;
-    if (view.locked === digit && game.values.filter((v, c) => v === digit && isRight(game, c)).length === game.shape.size) {
+    if (view.locked === digit && digitsLeft(game, digit) === 0) {
       view.locked = null;
       this.render();
     }
@@ -308,7 +364,8 @@ export class GameScreen {
       this.on.cue('win');
       return;
     }
-    const cells = [...new Set(completedUnits(game, cell).flat())];
+    // Пока ошибки спрятаны, праздник выдал бы, что цифры верны.
+    const cells = game.blind ? [] : [...new Set(completedUnits(game, cell).flat())];
     this.on.cue(cells.length > 0 ? 'unit' : 'digit');
     if (cells.length === 0 || !this.effects) return;
     const { board, element, effects } = this;
@@ -345,7 +402,7 @@ export class GameScreen {
     this.element.classList.add('finished');
     const { text: t, session, on } = this;
     const won = session.status === 'won';
-    const heading = h('h2', { tabindex: '-1' }, won ? (session.mode.kind === 'free' ? t.solved : this.hasNext ? t.won : t.allDone) : t.gameOver);
+    const heading = h('h2', { tabindex: '-1' }, won ? { free: t.solved, daily: t.dailySolved, level: t.won }[session.mode.kind] : t.gameOver);
     const details = h('p', {});
     if (won) {
       details.append(h('span', { class: 'timer' }, formatTime(session.elapsedMs)));
@@ -357,15 +414,17 @@ export class GameScreen {
     const buttons = won
       ? [
           h('button', { class: 'button quiet', onclick: on.again }, t.again),
-          h('button', { class: 'button primary', onclick: on.next }, this.hasNext ? t.next : t.journey),
+          h('button', { class: 'button primary', onclick: on.next }, this.nextLabel),
         ]
       : [
           h('button', { class: 'button quiet', onclick: on.back }, t.home),
           h('button', { class: 'button primary', onclick: on.again }, t.again),
         ];
-    const result = h('section', { class: `result ${won ? 'won' : 'lost'}` }, heading, details, h('div', { class: 'pair' }, ...buttons));
+    const result = h('section', { class: `result ${won ? 'won' : 'lost'}` }, heading, details, won ? this.strip() : null, h('div', { class: 'pair' }, ...buttons));
     clear(this.dock);
     this.dock.append(result);
+    // Итогу нужно больше места: поле чуть уменьшается, но целиком остаётся на виду.
+    this.layout();
     this.guard(result);
     heading.focus({ preventScroll: true });
     this.showCaption();
@@ -381,6 +440,10 @@ export class GameScreen {
   private openHint(): void {
     const { game, text: t } = this;
     const wrong = game.values.findIndex((_, cell) => isWrong(game, cell));
+    if (wrong >= 0 && game.blind) {
+      this.offerErrors(t.hasErrorHint);
+      return;
+    }
     if (wrong >= 0) {
       // Ошибка и так отмечена на поле, поэтому такой совет бесплатный.
       this.view.selected = wrong;
@@ -454,6 +517,10 @@ export class GameScreen {
   }
 
   private closeHint(): void {
+    if (this.canDismiss && !this.watching) {
+      this.canDismiss = false;
+      this.on.dismissChoice();
+    }
     if (!this.dock.querySelector('.advice')) return;
     this.board.highlight([]);
     this.showKeypad();
@@ -473,8 +540,8 @@ export class GameScreen {
     this.keypad.render(game, view.locked, view.notes, session.hintsLeft);
     this.undo.disabled = !session.canUndo;
     clear(this.hearts);
-    for (let i = 0; i < 3; i++) this.hearts.append(h('i', { class: i < session.hearts ? 'heart' : 'heart spent' }, icon('heart')));
-    this.hearts.setAttribute('aria-label', `${t.hearts}: ${session.hearts}`);
+    for (let i = 0; i < HEARTS; i++) this.hearts.append(h('i', { class: i < session.hearts ? 'heart' : 'heart spent' }, icon('heart')));
+    this.hearts.setAttribute('aria-label', `${t.hearts}: ${session.hearts} ${t.of} ${HEARTS}`);
     this.tick();
   }
 
@@ -487,7 +554,7 @@ export class GameScreen {
   private showCaption(): void {
     window.clearTimeout(this.messageTimer);
     this.caption.classList.remove('message');
-    this.caption.textContent = modeName(this.text, this.session.mode);
+    this.caption.textContent = modeName(this.text, this.session.mode, this.language);
   }
 
   /** Короткое сообщение на месте номера уровня. */

@@ -1,9 +1,11 @@
+import { FREE_HINTS } from '../canon/rules';
 import {
   erase,
   fillNotes,
   forgive,
   heartsLeft,
   place,
+  setBlind,
   statusOf,
   toggleNote,
   undo,
@@ -12,7 +14,6 @@ import {
 } from '../engine/game';
 import { formatGrid } from '../engine/grid';
 import { modeGame, type Mode } from '../levels';
-import type { Prize } from '../platform/rewards';
 import type { SavedGame } from './save';
 
 export type Action =
@@ -20,18 +21,15 @@ export type Action =
   | { type: 'erase'; cell: number }
   | { type: 'undo' | 'fill' };
 
-/** Бесплатные советы на поле. Каждый следующий — за просмотр рекламы. */
-export const FREE_HINTS = 3;
-
 /** Столько время идёт без ходов, потом замирает до следующего хода. */
 export const IDLE_LIMIT_MS = 120_000;
 
-/** Право на одну награду: только этой партии и только за этот запрос. */
-export interface Ticket {
-  readonly game: string;
+/** За что игрок смотрит рекламу. */
+export type Prize = 'attempt' | 'hint';
+/** Запрос награды: у каждого свой номер, и сработать он может один раз. */
+export interface Pending {
+  readonly operation: string;
   readonly prize: Prize;
-  /** Сколько таких наград уже было. */
-  readonly after: number;
 }
 
 /** Монотонные часы, мс. */
@@ -42,6 +40,7 @@ export class Session {
   private runningSince: number | null = null;
   private declined = false;
   private paused = false;
+  private pending: Pending | null = null;
 
   private constructor(
     private current: Game,
@@ -57,11 +56,12 @@ export class Session {
     private accumulatedMs: number,
     /** Сколько времени прошло с последнего хода. `null` — ходов ещё не было, время не начиналось. */
     private idleMs: number | null,
+    private asked: number,
     private readonly clock: Clock,
   ) {}
 
   static start(mode: Mode, id: string, clock: Clock): Session {
-    return new Session(modeGame(mode), mode, id, 0, 0, '', false, 0, null, clock);
+    return new Session(modeGame(mode), mode, id, 0, 0, '', false, 0, null, 0, clock);
   }
 
   /** Восстановленная партия всегда стоит на паузе. */
@@ -76,6 +76,7 @@ export class Session {
       saved.filled,
       saved.elapsedMs,
       saved.idleMs,
+      saved.asked,
       clock,
     );
     session.paused = true;
@@ -156,28 +157,48 @@ export class Session {
   }
 
   /** Запрос награды. Если просить не о чем, его нет. */
-  ask(prize: Prize): Ticket | null {
-    const needed = prize === 'attempt' ? this.status === 'stuck' : this.status === 'playing' && this.hintsLeft <= 0;
-    return needed ? { game: this.id, prize, after: this.given(prize) } : null;
+  ask(prize: Prize): Pending | null {
+    if (!this.needs(prize)) return null;
+    this.asked++;
+    this.pending = { operation: `${this.id}/${prize}/${this.asked}`, prize };
+    return this.pending;
+  }
+
+  private needs(prize: Prize): boolean {
+    return prize === 'attempt' ? this.status === 'stuck' : this.status === 'playing' && this.hintsLeft <= 0;
+  }
+
+  /** Ролик кончился без награды. */
+  drop({ operation }: Pending): void {
+    if (this.pending?.operation === operation) this.pending = null;
   }
 
   /** Выдаёт ровно одну попытку или один совет. Чужой, старый и уже использованный запрос ничего не даёт. */
-  redeem(ticket: Ticket): boolean {
-    const { game, prize, after } = ticket;
-    if (game !== this.id || after !== this.given(prize) || !this.ask(prize)) return false;
+  redeem({ operation, prize }: Pending): boolean {
+    if (this.pending?.operation !== operation || !this.needs(prize)) return false;
+    this.pending = null;
     if (prize === 'hint') this.hintExtra++;
     else this.current = forgive(this.current);
     this.syncTimer();
     return true;
   }
 
-  private given(prize: Prize): number {
-    return prize === 'attempt' ? this.current.extra : this.hintExtra;
+  /** Прячет или показывает ошибки задачи дня. Возвращает, изменилось ли что-нибудь. */
+  setBlind(blind: boolean): boolean {
+    const next = this.isFinished ? this.current : setBlind(this.current, blind);
+    const changed = next !== this.current;
+    this.current = next;
+    return changed;
   }
 
   /** Игрок сам закончил игру. */
   giveUp(): void {
     if (this.status === 'stuck') this.declined = true;
+  }
+
+  /** Идёт ли время прямо сейчас. */
+  get isRunning(): boolean {
+    return this.runningSince !== null && this.idleMs! + this.runMs < IDLE_LIMIT_MS;
   }
 
   /** Поле показано. Время идёт, если первый ход уже был и две минуты без ходов не прошли. */
@@ -202,6 +223,8 @@ export class Session {
       filled: this.filled,
       elapsedMs: Math.round(this.elapsedMs),
       idleMs: this.idleMs === null ? null : Math.round(this.idleMs + this.runMs),
+      asked: this.asked,
+      pending: this.pending,
     };
   }
 

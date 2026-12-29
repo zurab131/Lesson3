@@ -35,6 +35,9 @@ export function skipFree(free: Free, tier: number, index: number): Free {
   return update(free, tier, { ...old, next: Math.max(old.next, index + 1) });
 }
 
+/** Сброс статистики: очередь полей остаётся, чтобы решённые не повторялись. */
+export const forgetTimes = (free: Free): Free => ({ ...free, tiers: free.tiers.map(({ next }) => ({ next, solved: 0, bestMs: null })) });
+
 const isCount = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
 
 export function parseFree(raw: unknown): Free {

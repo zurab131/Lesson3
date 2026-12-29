@@ -1,3 +1,5 @@
+import { TRACKS, type Track } from '../platform/score';
+
 export type Language = 'auto' | 'ru' | 'en';
 
 /**
@@ -22,6 +24,9 @@ export interface Settings {
   reduceMotion: boolean;
   /** Подсвечивать ряд, столбец, блок и такие же цифры. */
   highlight: boolean;
+  /** Отмечать ошибки в задаче дня. */
+  showErrors: boolean;
+  music: Track | 'off';
   language: Language;
   theme: Theme;
   hold: Hold;
@@ -33,6 +38,8 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   showTimer: true,
   reduceMotion: false,
   highlight: true,
+  showErrors: true,
+  music: 'pendulum',
   language: 'auto',
   theme: 'dark',
   hold: 'normal',
@@ -41,15 +48,19 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
 /** Каждое поле проверяется отдельно: одно испорченное значение не сбрасывает остальные. */
 export function parseSettings(raw: unknown): Settings {
   const s = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
-  const bool = (key: 'sound' | 'vibration' | 'showTimer' | 'reduceMotion' | 'highlight') =>
+  const bool = (key: 'sound' | 'vibration' | 'showTimer' | 'reduceMotion' | 'highlight' | 'showErrors') =>
     typeof s[key] === 'boolean' ? (s[key] as boolean) : DEFAULT_SETTINGS[key];
   const language = s.language;
+  // До 0.2.0 музыки не было. Кто выключил звук, тому она сама не заиграет.
+  const music = s.music === undefined && s.sound === false ? 'off' : DEFAULT_SETTINGS.music;
   return {
     sound: bool('sound'),
     vibration: bool('vibration'),
     showTimer: bool('showTimer'),
     reduceMotion: bool('reduceMotion'),
     highlight: bool('highlight'),
+    showErrors: bool('showErrors'),
+    music: s.music === 'off' ? 'off' : (TRACKS.find((v) => v === s.music) ?? music),
     language: language === 'ru' || language === 'en' ? language : 'auto',
     theme: THEMES.find((v) => v === s.theme) ?? DEFAULT_SETTINGS.theme,
     hold: HOLDS.find((v) => v === s.hold) ?? DEFAULT_SETTINGS.hold,

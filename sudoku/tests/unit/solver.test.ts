@@ -1,9 +1,11 @@
+import { createHash } from 'node:crypto';
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { parseGrid, SHAPES } from '../../src/engine/grid';
 import { candidates, findSolutions, findStep, RULES, solve } from '../../src/engine/solver';
 import { canonical } from '../../src/engine/twins';
-import { CHAPTERS, chapterOf, LEVEL_COUNT, levelGame } from '../../src/levels';
+import { findReasoning, grade, REACH } from '../../src/engine/logic';
+import { CHAPTERS, chapterOf, LEVEL_COUNT, levelGame, PICTURE_COUNT } from '../../src/levels';
 import { LEVEL_DATA } from '../../src/levels/data';
 
 /** Самый простой перебор, написанный отдельно от игры: клетка за клеткой, без хитростей. */
@@ -39,8 +41,10 @@ function plainSolutions(givens: number[], width: number, height: number, limit: 
   return found;
 }
 
-const EXPECTED_CLUES = [[6, 8], [14, 18], [36, 42]] as const;
+const EXPECTED_CLUES = [[6, 8], [14, 18], [36, 42], [32, 37], [29, 34], [27, 32], [25, 30], [24, 29]] as const;
 const SIZES = [4, 6, 9] as const;
+/** Первые два уровня главы дают осмотреться и нового приёма не требуют. */
+const WARM_UP = 2;
 
 describe('поле', () => {
   it.each(SIZES)('на поле %i каждая клетка входит в один ряд, столбец и блок', (size) => {
@@ -66,27 +70,38 @@ describe('перебор', () => {
 });
 
 describe('уровни', () => {
-  it('тридцать, главы начинаются там, где сказано в Библии', () => {
-    expect(LEVEL_COUNT).toBe(30);
-    expect(CHAPTERS.map((c) => c.start + 1)).toEqual([1, 6, 16]);
+  it('сто, главы начинаются там, где сказано в Библии', () => {
+    expect(LEVEL_COUNT).toBe(100);
+    expect(CHAPTERS.map((c) => c.start + 1)).toEqual([1, 6, 16, 31, 46, 61, 76, 91]);
+    expect(PICTURE_COUNT).toBe(20);
+  });
+
+  it('первые тридцать те же, что в 0.1.5', () => {
+    const old = createHash('sha256').update(LEVEL_DATA.slice(0, 30).join('\n')).digest('hex');
+    expect(old).toBe('1429db8d1a155ce2492fc20909280def02fb5f14259636bc3e836dab1ec97849');
   });
 
   it.each(LEVEL_DATA.map((text, i) => [i + 1, text] as const))('уровень %i: решение одно, хватает приёмов главы', (n, text) => {
     const givens = parseGrid(text);
     const { shape, solution } = levelGame(n - 1);
     const chapter = chapterOf(n - 1);
-    expect(shape.size).toBe(SIZES[chapter]);
+    expect(shape.size).toBe(SIZES[Math.min(chapter, 2)]);
     const [least, most] = EXPECTED_CLUES[chapter]!;
     const clues = givens.filter(Boolean).length;
     expect(clues).toBeGreaterThanOrEqual(least);
     expect(clues).toBeLessThanOrEqual(most);
     // Решатель и независимый перебор согласны, второго решения нет.
-    const solved = solve(givens, CHAPTERS[chapter]!.rules);
-    expect(solved.solved).toBe(true);
-    expect(solved.values).toEqual(solution);
     expect(plainSolutions(givens, shape.boxWidth, shape.boxHeight, 2)).toEqual([solution.join('')]);
+    const { rules, reach } = CHAPTERS[chapter]!;
+    const solved = reach === REACH.none ? solve(givens, rules) : grade(givens, reach);
+    expect(solved.solved, 'дальше только угадывать').toBe(true);
+    expect(solved.values).toEqual(solution);
     // Главный приём главы действительно нужен.
-    if (chapter > 0) expect(solved.steps.box).toBeGreaterThan(0);
+    if (chapter === 1 || chapter === 2) expect(solve(givens, rules).steps.box).toBeGreaterThan(0);
+    if (chapter < 3 || n - 1 < CHAPTERS[chapter]!.start + WARM_UP) return;
+    const before = CHAPTERS[chapter - 1]!;
+    const easier = chapter === 3 ? solve(givens, before.rules) : grade(givens, before.reach);
+    expect(easier.solved, 'хватило бы приёмов прошлой главы').toBe(false);
   });
 
   it('одинаковых нет, включая повёрнутые и переобозначенные', () => {
@@ -107,7 +122,7 @@ describe('рассуждение', () => {
       fc.property(fc.integer({ min: 0, max: LEVEL_COUNT - 1 }), fc.array(fc.boolean(), { minLength: 81, maxLength: 81 }), (level, filled) => {
         const { givens, solution } = levelGame(level);
         const values = givens.map((v, cell) => v || (filled[cell] ? solution[cell]! : 0));
-        const step = findStep(values, CHAPTERS[chapterOf(level)]!.rules);
+        const step = findReasoning(values, CHAPTERS[chapterOf(level)]!.reach)?.move;
         if (!step) return values.every(Boolean);
         expect(values[step.cell]).toBe(0);
         expect(step.digit).toBe(solution[step.cell]);

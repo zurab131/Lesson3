@@ -1,10 +1,14 @@
 import { Capacitor } from '@capacitor/core';
+import { Music } from './music';
+import type { Track } from './score';
 import { Haptics, ImpactStyle, NotificationType } from '@capacitor/haptics';
 
-export type Cue = 'digit' | 'note' | 'lock' | 'unit' | 'mistake' | 'win' | 'over';
+export type Cue = 'digit' | 'note' | 'lock' | 'unit' | 'mistake' | 'win' | 'over' | 'medal';
 
 export interface Feedback {
   play(cue: Cue, options: { sound: boolean; vibration: boolean }): void;
+  /** Фоновая мелодия; null — тишина. */
+  music(track: Track | null): void;
   /** Освобождает звук, когда приложение уходит в фон. */
   suspend(): void;
 }
@@ -43,6 +47,11 @@ const NOTES: Record<Cue, Note[]> = {
     { at: 0.72, from: 392, length: 0.8, gain: 0.08, wave: 'triangle' },
     { at: 1.15, from: 784, length: 1.1, gain: 0.07, wave: 'sine' },
   ],
+  // Медаль: два светлых удара после боя часов.
+  medal: [
+    { at: 1.5, from: 1047, length: 0.5, gain: 0.05, wave: 'sine' },
+    { at: 1.7, from: 1319, length: 0.9, gain: 0.05, wave: 'sine' },
+  ],
   over: [
     { at: 0.1, from: 392, length: 0.26, gain: 0.07, wave: 'triangle' },
     { at: 0.36, from: 349, length: 0.26, gain: 0.07, wave: 'triangle' },
@@ -53,6 +62,8 @@ const NOTES: Record<Cue, Note[]> = {
 export class DeviceFeedback implements Feedback {
   private context: AudioContext | null = null;
 
+  private player: Music | null = null;
+
   play(cue: Cue, options: { sound: boolean; vibration: boolean }): void {
     if (options.sound) this.sound(cue);
     if (options.vibration) this.vibrate(cue);
@@ -60,6 +71,17 @@ export class DeviceFeedback implements Feedback {
 
   suspend(): void {
     this.context?.suspend().catch(() => undefined);
+  }
+
+  music(track: Track | null): void {
+    // Пока музыка не нужна, звук телефона не занимаем.
+    if (!track && !this.player) return;
+    try {
+      const context = track ? this.wake() : this.context!;
+      (this.player ??= new Music(context)).play(track);
+    } catch (error) {
+      console.warn('Music is unavailable', error);
+    }
   }
 
   private wake(): AudioContext {

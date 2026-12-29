@@ -61,10 +61,10 @@ const LOOKS: Record<'dark' | 'soft', SoftLook> = {
 };
 
 /** Насколько сцена уменьшена, чтобы часы помещались между заголовком и кнопками. */
-const fit = (top: number, bench: number) => Math.min(1.25, Math.max(0.62, (bench - top) / 190));
+const fit = (top: number, bench: number) => Math.min(1.25, Math.max(0.4, (bench - top) / 190));
 
-/** Главный экран. top — низ заголовка, bench — край верстака, где начинаются кнопки. */
-export function homeScene(theme: EffectTheme, width: number, height: number, top: number, bench: number): HTMLElement {
+/** Главный экран. top — низ заголовка, bench — край верстака, где начинаются кнопки, pictures — сколько картин собрано. */
+export function homeScene(theme: EffectTheme, width: number, height: number, top: number, bench: number, pictures: number): HTMLElement {
   const scale = fit(top, bench);
   const scene = document.createElement('div');
   scene.className = 'backdrop';
@@ -77,6 +77,8 @@ export function homeScene(theme: EffectTheme, width: number, height: number, top
   pendulum.style.top = `${bench - 58 * scale}px`;
   pendulum.style.height = `${42 * scale}px`;
   pendulum.style.setProperty('--bob', `${15 * scale}px`);
+  // Чем больше собрано картин, тем живее ход часов.
+  pendulum.style.animationDuration = `${2.4 - pictures * 0.05}s`;
   scene.append(pendulum);
   return scene;
 }

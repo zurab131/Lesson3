@@ -12,7 +12,7 @@ export const CLEARINGS = [
 ] as const;
 export type ClearingRule = (typeof CLEARINGS)[number];
 /** Сколько первых приёмов из списка можно применять. */
-export const REACH = { none: 0, locked: 2, sets: 6, all: 9 } as const;
+export const REACH = { none: 0, locked: 2, pairs: 4, sets: 6, rectangle: 7, all: 9 } as const;
 
 export interface Clearing {
   rule: ClearingRule;
