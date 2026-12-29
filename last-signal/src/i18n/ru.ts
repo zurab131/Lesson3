@@ -118,7 +118,7 @@ export const ru: Strings = {
   resetYes: 'Сбросить',
 
   theme: 'Оформление',
-  themes: { dark: 'Ночной эфир', light: 'Вахтенный журнал', soft: 'Северный рассвет', contrast: 'Контрастное' },
+  themes: { dark: 'Ночной эфир', light: 'Журнал', soft: 'Рассвет', contrast: 'Контраст' },
   language: 'Язык',
   languageAuto: 'Как в телефоне',
   music: 'Музыка',

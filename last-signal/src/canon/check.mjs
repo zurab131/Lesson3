@@ -26,7 +26,8 @@ need(card, 'этой игры нет на полке «Наши игры»');
 need(card?.trial || card?.status === 'published', 'на полке нет ссылки на папку игры в «GRIDMORO — Скачать игры»');
 need(read('tests/e2e/canon.spec.ts').includes('canonTests('), 'нет tests/e2e/canon.spec.ts с общими проверками');
 const manifest = read('android/app/src/main/AndroidManifest.xml');
-need(!/permission\.INTERNET/.test(manifest) || canon.internet, 'приложение просит интернет без решения владельца');
+// Строка с tools:node="remove" разрешение не просит, а убирает.
+need(!/permission\.INTERNET"(?![^>]*remove)/.test(manifest) || canon.internet, 'приложение просит интернет без решения владельца');
 // Игра может лежать и в папке внутри общего Git, поэтому спрашиваем у самого Git.
 const tracked = (() => { try { return execFileSync('git', ['ls-files'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return ''; } })();
 need(!tracked.match(/\.(keystore|jks|apk|aab)$/m), 'в Git попал ключ или APK');

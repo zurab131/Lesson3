@@ -118,7 +118,7 @@ export const en: Strings = {
   resetYes: 'Reset',
 
   theme: 'Theme',
-  themes: { dark: 'Night air', light: 'Logbook', soft: 'Northern dawn', contrast: 'High contrast' },
+  themes: { dark: 'Night air', light: 'Logbook', soft: 'Dawn', contrast: 'High contrast' },
   language: 'Language',
   languageAuto: 'Same as phone',
   music: 'Music',

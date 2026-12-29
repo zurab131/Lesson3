@@ -1,6 +1,6 @@
 import { medalArt } from '../art/medals';
 import { pictureArt } from '../art/pictures';
-import { formatMonth, formatTime, type Strings } from '../i18n';
+import { formatDay, formatMonth, formatTime, type Strings } from '../i18n';
 import { PICTURE_COUNT, PICTURE_SIZE } from '../levels';
 import {
   GOALS,
@@ -140,7 +140,7 @@ export function calendar(t: Strings, { month, today, language, log, play, turn }
           {
             class: `date${result ? ' done' : ''}${day === today ? ' today' : ''}`,
             disabled: day > today || day < FIRST_DAILY,
-            'aria-label': [number, ...state].filter(Boolean).join(', '),
+            'aria-label': [formatDay(dayToDate(day), language), ...state].filter(Boolean).join(', '),
             onclick: () => play(day),
           },
           h('span', {}, number),

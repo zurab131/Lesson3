@@ -9,11 +9,13 @@ export default defineConfig({
     hasTouch: true,
     isMobile: true,
     locale: 'ru-RU',
+    actionTimeout: 8000,
   },
   webServer: {
     command:
       'vite build --mode e2e --outDir dist-e2e && vite preview --outDir dist-e2e --port 4173 --strictPort',
     port: 4173,
-    reuseExistingServer: false,
+    // Уже собранную игру можно раздать самому и гонять части набора параллельно.
+    reuseExistingServer: !!process.env.E2E_SERVER,
   },
 });

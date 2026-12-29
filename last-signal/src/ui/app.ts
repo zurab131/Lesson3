@@ -585,7 +585,7 @@ export class SignalApp {
     const { theme } = this.settings;
     if (!hasScenes(theme)) return;
     const lit = CHAPTER_STARTS.map((_, chapter) => chapterLight(this.progress, chapter));
-    this.scene = new SceneView(theme, this.reducedMotion, (c, w, hh, _, time) => drawWorld(c, w, hh, lit, time, theme), 1, true);
+    this.scene = new SceneView(theme, this.reducedMotion, (c, w, hh, _, time) => drawWorld(c, w, hh, lit, time, theme, 0.69), 1, true);
     cover.prepend(this.scene.canvas);
     this.scene.resize(cover.clientWidth, menu.offsetTop + 26);
   }
@@ -613,7 +613,7 @@ export class SignalApp {
     const scroll = this.showPage('levels', t.journey, `${doneCount(this.progress)}/${LEVEL_COUNT}`);
     this.sceneWidth = this.root.clientWidth;
     if (nextLevel(this.progress) === null) scroll.append(h('button', { class: 'button primary finale-again', onclick: () => this.showFinale() }, t.finaleAgain));
-    scroll.append(journeyMap(t, this.progress, this.settings.theme, scroll.clientWidth, (index) => this.openLevel(index)));
+    scroll.append(journeyMap(t, this.progress, this.settings.theme, scroll.clientWidth, (index) => this.openLevel(index), (chapter) => this.showRevival(chapter, () => this.showLevels())));
     if (doneCount(this.progress) > 0) this.root.querySelector('.level.next')?.scrollIntoView({ block: 'center' });
   }
 
@@ -753,7 +753,7 @@ export class SignalApp {
     if (view) this.scene?.resize(view.clientWidth, view.clientHeight);
   }
 
-  private showPicture(picture: number, next: () => void): void {
+  private showPicture(picture: number, next: () => void, isLast: boolean): void {
     const t = this.text;
     this.showMoment({
       over: `${t.pictureOpen}: ${pictureCount(this.progress)} ${t.of} ${PICTURE_COUNT}`,
@@ -764,7 +764,8 @@ export class SignalApp {
       button: t.next,
       next,
       back: next,
-      extra: h('button', { class: 'button', onclick: () => this.showAlbum() }, t.toAlbum),
+      // После последнего уровня главы ещё ждёт её оживление: уводить от него нельзя.
+      extra: isLast ? undefined : h('button', { class: 'button', onclick: () => this.showAlbum() }, t.toAlbum),
     });
     this.platform.feedback.play('medal', this.settings);
   }
@@ -891,10 +892,6 @@ export class SignalApp {
 
   private tap(cell: number): void {
     const { session, board } = this;
-    if (this.finale) {
-      this.finale.show();
-      return;
-    }
     if (!session || !board || session.isPaused || session.isFinished) return;
     const { puzzle } = session;
     const { lines, cursor } = tapLine(puzzle, session.lines, this.cursor, cell);
@@ -1095,7 +1092,10 @@ export class SignalApp {
       show();
       return;
     }
-    this.root.querySelector('.game')!.classList.add('finishing');
+    const game = this.root.querySelector('.game')!;
+    game.classList.add('finishing');
+    // Касание где угодно пропускает импульсы.
+    game.addEventListener('pointerdown', () => this.finale?.show());
     this.finale = { show, timer: window.setTimeout(show, FINALE_MS) };
   }
 
@@ -1125,13 +1125,13 @@ export class SignalApp {
         else this.enter(after < LEVEL_COUNT && !(after in this.progress) ? after : target);
       };
       const revive = chapter !== null && chapter < 7 ? () => this.showRevival(chapter, onward) : onward;
-      next = picture !== null ? () => this.showPicture(picture, revive) : revive;
+      next = picture !== null ? () => this.showPicture(picture, revive, chapter !== null) : revive;
     }
     const badge = record
       ? h('strong', { class: 'badge timer' }, t.record)
       : !session.isClean
         ? h('span', { class: 'badge' }, canon.withHints)
-        : best === undefined || best === null
+        : best === undefined || best === null || best >= Math.round(session.elapsedMs)
           ? null
           : h('span', { class: 'timer' }, ` · ${t.best} ${formatTime(best)}`);
     const index = mode.kind === 'level' ? Math.floor(mode.index / PICTURE_SIZE) : null;

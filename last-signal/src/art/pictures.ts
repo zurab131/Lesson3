@@ -208,7 +208,7 @@ const DRAW: readonly ((p: Paint) => void)[] = [
   },
   // Метеозонд
   (p) => {
-    p.sky(52, DUSK); p.cloud(6, 30, 22, '#c99a84'); p.cloud(56, 20, 24, '#a9807c'); p.cloud(40, 44, 30, '#e2b48c');
+    p.sky(60, DUSK); p.cloud(6, 30, 22, '#c99a84'); p.cloud(56, 20, 24, '#a9807c'); p.cloud(40, 44, 30, '#e2b48c');
     p.disc(42, 17, 13, '#e9e2d0'); p.disc(39, 14, 7, '#fffaf0'); p.rect(40, 30, 5, 2, '#c9564a');
     for (let y = 32; y < 44; y++) { p.rect(42 - (y - 32) * 0.35, y, 1, 1, PAPER_DARK); p.rect(42 + (y - 32) * 0.35, y, 1, 1, PAPER_DARK); }
     p.rect(35, 44, 15, 9, STEEL); p.rect(35, 44, 15, 1, '#dfe8e8'); p.disc(42, 48, 2, LAMP); p.rect(50, 46, 6, 1, STEEL_DARK); p.rect(55, 43, 1, 7, STEEL_DARK);

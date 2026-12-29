@@ -20,7 +20,7 @@ export function chapterLight(progress: Progress, chapter: number): number {
 }
 
 /** Карта: восемь глав, у каждой своё место, и сто уровней вдоль одного кабеля. */
-export function journeyMap(t: Strings, progress: Progress, theme: Theme, width: number, open: (index: number) => void): HTMLElement {
+export function journeyMap(t: Strings, progress: Progress, theme: Theme, width: number, open: (index: number) => void, revive: (chapter: number) => void): HTMLElement {
   const track = Math.min(width - 16, 460);
   const left = (width - track) / 2;
   const map = h('div', { class: 'map' });
@@ -29,7 +29,9 @@ export function journeyMap(t: Strings, progress: Progress, theme: Theme, width: 
   let y = 0;
   CHAPTER_STARTS.forEach((from, chapter) => {
     const light = chapterLight(progress, chapter);
-    const banner = h('section', { class: `banner${light === 1 ? ' lit' : ''}` }, h('h2', {}, h('small', {}, `${t.chapter} ${chapter + 1}`), t.chapters[chapter]![0]));
+    const name = h('h2', {}, h('small', {}, `${t.chapter} ${chapter + 1}`), t.chapters[chapter]![0]);
+    // Пройденную главу можно оживить ещё раз.
+    const banner = light === 1 ? h('button', { class: 'banner lit', onclick: () => revive(chapter) }, name) : h('section', { class: 'banner' }, name);
     banner.style.top = `${y}px`;
     banner.style.height = `${BANNER}px`;
     if (hasScenes(theme)) {

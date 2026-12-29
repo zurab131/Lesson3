@@ -30,6 +30,8 @@ export class Curtain {
   private readonly brand = h('div', { class: 'brand' });
   private timer = 0;
   private done: (() => void) | null = null;
+  /** Коснулись, пока игра ещё загружалась: заставка уйдёт, как только меню готово. */
+  private hurried = false;
 
   constructor() {
     const name = word();
@@ -43,14 +45,20 @@ export class Curtain {
   /** Показывает короткую заставку. Меню под ней уже готово; касание убирает её сразу. */
   intro(title: string, still: boolean, done: () => void): void {
     this.done = done;
+    if (this.hurried) {
+      this.close();
+      return;
+    }
     this.fill(title);
     this.element.className = `curtain splash ${still ? 'still' : 'moving'}`;
     this.timer = window.setTimeout(() => this.close(), INTRO_MS);
   }
 
   close(): void {
-    // Пока игра загружается, закрывать нечего.
-    if (!this.done) return;
+    if (!this.done) {
+      this.hurried = true;
+      return;
+    }
     window.clearTimeout(this.timer);
     this.element.remove();
     const { done } = this;

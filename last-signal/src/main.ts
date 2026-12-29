@@ -24,19 +24,6 @@ function now(): Date {
   return new Date();
 }
 
-/** Каталог полки. Автотесты могут «выпустить» вторую игру: ?library=published. */
-function shelfCatalog(): Catalog {
-  const all = JSON.parse(JSON.stringify(catalog)) as Catalog;
-  if (import.meta.env.MODE === 'e2e' && new URLSearchParams(location.search).get('library') === 'published') {
-    Object.assign(all.games[1]!, {
-      status: 'published',
-      publishedAt: '2027-01-01',
-      stores: { android: 'https://play.google.com/store/apps/details?id=com.example.lines' },
-    });
-  }
-  return all;
-}
-
 /** Полосы под часами и кнопками телефона повторяют цвет оформления. */
 function setBars(color: string, dark: boolean): void {
   if (!Capacitor.isNativePlatform()) return;
@@ -65,7 +52,7 @@ void new SignalApp(document.getElementById('app')!, {
   now,
   setBars,
   library: {
-    catalog: shelfCatalog(),
+    catalog: catalog as Catalog,
     store: 'android',
     testBuild: appId.endsWith('.dev'),
     // Android сам передаёт чужой адрес магазину или браузеру, игра остаётся открытой.

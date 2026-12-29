@@ -319,11 +319,11 @@ class Stage {
 }
 
 /** Весь мир игры: каждая глава зажигает своё место. lit — свет восьми глав, 0..1. */
-export function drawWorld(c: Ctx, w: number, h: number, lit: readonly number[], time: number, theme: SceneTheme): void {
+export function drawWorld(c: Ctx, w: number, h: number, lit: readonly number[], time: number, theme: SceneTheme, level = 0.6): void {
   const total = lit.reduce((a, b) => a + b, 0) / 8;
   const s = new Stage(c, w, h, total, time, theme);
   const k = s.u;
-  const horizon = h * 0.6;
+  const horizon = h * level;
   s.sky(horizon);
   s.aurora(horizon, lit[5]!);
   s.hills(horizon - 12 * k, 7 * k, 44 * k, 1.2, s.tint.far);

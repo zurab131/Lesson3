@@ -69,6 +69,8 @@ export class BoardView {
     this.element.addEventListener('pointerdown', (e) => this.down(e));
     this.element.addEventListener('pointermove', (e) => this.move(e));
     this.element.addEventListener('pointerup', (e) => this.up(e));
+    // Иначе после быстрого росчерка браузер «докручивает» движение и съедает следующее касание кнопки.
+    this.element.addEventListener('touchmove', (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
     this.element.addEventListener('pointercancel', (e) => { if (e.pointerId === this.gesture?.pointer) this.finish(); });
     this.element.addEventListener('contextmenu', (e) => e.preventDefault());
     // Чтение с экрана и клавиатура присылают щелчок без касания.
