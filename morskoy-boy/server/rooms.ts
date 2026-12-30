@@ -64,6 +64,8 @@ const phaseOf = (room: Room): Phase =>
 export class Rooms {
   /** Растёт с каждой переменой, которую стоит записать. */
   changes = 0;
+  /** Комнаты, которые изменились после прошлой записи. */
+  private dirty = new Set<string>();
   private readonly rooms = new Map<string, Room>();
   private readonly places = new Map<Phone, { room: Room; side: Side }>();
   private readonly guesses = new Map<string, { count: number; since: number }>();
@@ -75,10 +77,34 @@ export class Rooms {
    * Адресов, имён и другого об игроках здесь нет, потому что сервер их и не хранит.
    */
   dump(): string {
+    return JSON.stringify({ v: DUMP_VERSION, rooms: [...this.rooms.values()].map((room) => this.pack(room)) });
+  }
+
+  /** То же по одной комнате и только то, что изменилось. `null` — комнаты больше нет. */
+  takeChanges(): { code: string; text: string | null }[] {
+    const codes = [...this.dirty];
+    this.dirty.clear();
+    return codes.map((code) => {
+      const room = this.rooms.get(code);
+      return { code, text: room ? JSON.stringify({ v: DUMP_VERSION, rooms: [this.pack(room)] }) : null };
+    });
+  }
+
+  private pack({ code, seats, match, first, winner, reason, turnSince, v, touched }: Room): object {
     const now = this.tools.now();
-    const rooms = [...this.rooms.values()].map(({ code, seats, match, first, winner, reason, turnSince, v, touched }) => ({
+    return {
       code,
-      seats: seats.map((seat) => seat && { token: seat.token, fleet: seat.fleet, passes: seat.passes, rematch: seat.rematch, gone: seat.gone }),
+      seats: seats.map(
+        (seat) =>
+          seat && {
+            token: seat.token,
+            fleet: seat.fleet,
+            passes: seat.passes,
+            rematch: seat.rematch,
+            gone: seat.gone,
+            away: seat.offlineSince === null ? null : now - seat.offlineSince,
+          },
+      ),
       match: match && { first: match.first, moves: match.moves },
       first,
       winner,
@@ -86,12 +112,15 @@ export class Rooms {
       turnAge: now - turnSince,
       v,
       age: now - touched,
-    }));
-    return JSON.stringify({ v: DUMP_VERSION, rooms });
+    };
   }
 
-  /** Возвращает комнаты из записи. Всё, что не сходится с правилами, пропускается. Время простоя никому не засчитано. */
-  load(text: string): void {
+  /**
+   * Возвращает комнаты из записи. Всё, что не сходится с правилами, пропускается.
+   * Без `writtenAt` время простоя никому не засчитано. С ним часы идут дальше с минуты записи: так просыпается
+   * сервер, который просто дремал между ходами. Тогда нужно вернуть живые соединения (`attach`) и позвать `settle`.
+   */
+  load(text: string, writtenAt?: number): void {
     let raw: unknown;
     try {
       raw = JSON.parse(text);
@@ -101,19 +130,20 @@ export class Rooms {
     const { v, rooms } = (raw ?? {}) as { v?: unknown; rooms?: unknown };
     if (v !== DUMP_VERSION || !Array.isArray(rooms)) return;
     for (const item of rooms.slice(0, MAX_ROOMS)) {
-      const room = this.revive(item);
+      const room = this.revive(item, writtenAt);
       if (room) this.rooms.set(room.code, room);
     }
   }
 
-  private revive(raw: unknown): Room | null {
-    const now = this.tools.now();
+  private revive(raw: unknown, writtenAt?: number): Room | null {
+    const now = writtenAt ?? this.tools.now();
     const { code, seats, match, first, winner, reason, turnAge, v, age } = (raw ?? {}) as Record<string, unknown>;
     if (!isCode(code) || !Array.isArray(seats) || seats.length !== 2 || !isSide(first) || !isAge(turnAge) || !isAge(age) || !isAge(v)) return null;
     const seat = (data: unknown): Seat | null => {
-      const { token, fleet, passes, rematch, gone } = (data ?? {}) as Record<string, unknown>;
+      const { token, fleet, passes, rematch, gone, away } = (data ?? {}) as Record<string, unknown>;
       if (typeof token !== 'string' || token.length === 0 || !isAge(passes)) return null;
-      return { token, phone: null, offlineSince: now, fleet: parseFleet(fleet), passes, rematch: rematch === true, gone: gone === true };
+      const offlineSince = writtenAt === undefined ? now : isAge(away) ? now - away : null;
+      return { token, phone: null, offlineSince, fleet: parseFleet(fleet), passes, rematch: rematch === true, gone: gone === true };
     };
     const [one, two] = [seat(seats[0]), seat(seats[1])];
     if (!one || (seats[1] !== null && !two)) return null;
@@ -127,6 +157,47 @@ export class Rooms {
     if (winner !== null && (!isSide(winner) || !game)) return null;
     const why = REASONS.find((r) => r === reason) ?? null;
     return { code, seats: [one, two], match: game, first, winner, reason: why, turnSince: now - turnAge, v, touched: now - age };
+  }
+
+  /** Соединение пережило сон сервера: место снова за ним, никому ничего не сообщается. */
+  attach(phone: Phone, code: string, token: string): boolean {
+    const room = this.rooms.get(code);
+    const side = room?.seats.findIndex((seat) => seat && !seat.gone && !seat.phone && seat.token === token) ?? -1;
+    if (!room || side < 0) return false;
+    const seat = room.seats[side]!;
+    seat.phone = phone;
+    this.places.set(phone, { room, side: side as Side });
+    if (seat.offlineSince !== null) {
+      seat.offlineSince = null;
+      this.tell(room);
+    }
+    return true;
+  }
+
+  /** После `attach`: кто не нашёлся, тот не в сети с этой минуты. */
+  settle(): void {
+    for (const room of this.rooms.values()) {
+      const lost = room.seats.filter((seat) => seat && !seat.gone && !seat.phone && seat.offlineSince === null);
+      if (!lost.length) continue;
+      for (const seat of lost) seat!.offlineSince = this.tools.now();
+      this.tell(room);
+    }
+  }
+
+  /** Когда часам снова будет что делать. Раньше звать `tick` незачем. */
+  nextDue(): number {
+    let due = Infinity;
+    for (const room of this.rooms.values()) {
+      due = Math.min(due, room.touched + IDLE_ROOM_MS);
+      if (phaseOf(room) === 'battle') due = Math.min(due, room.turnSince + TURN_MS);
+      for (const seat of room.seats) if (seat && seat.offlineSince !== null) due = Math.min(due, seat.offlineSince + this.patience(room));
+    }
+    return due;
+  }
+
+  /** Помнит ли сервер чьи-то неверные коды. Пока помнит, засыпать нельзя. */
+  get isWatchful(): boolean {
+    return this.guesses.size > 0;
   }
 
   get size(): number {
@@ -173,8 +244,7 @@ export class Rooms {
     for (const [address, { since }] of this.guesses) if (now - since > GUESS_WINDOW_MS) this.guesses.delete(address);
     for (const room of [...this.rooms.values()]) {
       const phase = phaseOf(room);
-      // Хозяин пустой комнаты сейчас отправляет код другу. Её ограничивает только общий срок.
-      const limit = phase === 'battle' ? OFFLINE_MS : phase === 'waiting' ? Infinity : AWAY_MS;
+      const limit = this.patience(room);
       const missing = room.seats
         .map((seat, side) => ({ side: side as Side, since: seat?.offlineSince ?? null }))
         .filter((s): s is { side: Side; since: number } => s.since !== null && now - s.since >= limit)
@@ -187,6 +257,12 @@ export class Rooms {
         this.timeout(room);
       }
     }
+  }
+
+  /** Сколько ждать пропавшего. Хозяин пустой комнаты сейчас отправляет код другу: её ограничивает только общий срок. */
+  private patience(room: Room): number {
+    const phase = phaseOf(room);
+    return phase === 'battle' ? OFFLINE_MS : phase === 'waiting' ? Infinity : AWAY_MS;
   }
 
   private create(phone: Phone): void {
@@ -340,6 +416,7 @@ export class Rooms {
 
   private close(room: Room): void {
     this.changes++;
+    this.dirty.add(room.code);
     this.rooms.delete(room.code);
     for (const seat of room.seats) {
       if (!seat?.phone) continue;
@@ -354,6 +431,7 @@ export class Rooms {
 
   private tell(room: Room): void {
     this.changes++;
+    this.dirty.add(room.code);
     room.v++;
     room.seats.forEach((seat, side) => seat?.phone?.send({ t: 'state', state: this.stateFor(room, side as Side) }));
   }

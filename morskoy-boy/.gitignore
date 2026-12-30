@@ -12,3 +12,4 @@ playwright-report/
 dist-server/
 docs/screenshots/*.mp4
 dist-tools/
+.wrangler/

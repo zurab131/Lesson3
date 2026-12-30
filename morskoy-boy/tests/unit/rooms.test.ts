@@ -259,7 +259,7 @@ describe('перезапуск сервера', () => {
     const text = restart();
     const [room] = JSON.parse(text).rooms;
     expect(Object.keys(room).sort()).toEqual(['age', 'code', 'first', 'match', 'reason', 'seats', 'turnAge', 'v', 'winner']);
-    expect(Object.keys(room.seats[0]).sort()).toEqual(['fleet', 'gone', 'passes', 'rematch', 'token']);
+    expect(Object.keys(room.seats[0]).sort()).toEqual(['away', 'fleet', 'gone', 'passes', 'rematch', 'token']);
     expect(text).not.toContain('ip');
     const fresh = () => new Rooms({ now: () => 0, random: () => 0, token: () => 't' });
     const broken = [{ code: 'x' }, { seats: [] }, { seats: [null, null] }, { first: 2 }, { match: { first: 0, moves: [999] } }, { match: { first: 0, moves: [0, 0, 0] } }, { winner: 5 }, { turnAge: -1 }, { v: null }];
@@ -273,5 +273,58 @@ describe('перезапуск сервера', () => {
       target.load(junk);
       expect(target.size).toBe(0);
     }
+  });
+});
+
+describe('сервер дремлет между ходами', () => {
+  /** Засыпает и просыпается по записям, как в Cloudflare: соединения живы, память пуста. */
+  const nap = (ms: number, saved: Map<string, { text: string; at: number }>, phones: Player[]) => {
+    for (const { code, text } of rooms.takeChanges()) {
+      if (text) saved.set(code, { text, at: now });
+      else saved.delete(code);
+    }
+    now += ms;
+    rooms = new Rooms({ now: () => now, random: () => 0, token: () => `token-${count++}` });
+    for (const { text, at } of saved.values()) rooms.load(text, at);
+    for (const phone of phones) if (phone.seat) rooms.attach(phone, phone.seat.code, phone.seat.token);
+    rooms.settle();
+  };
+
+  it('часы идут и во сне, лишних сообщений нет, партия та же', () => {
+    const { me, foe, target } = battle();
+    me.fire(cellsOf(target[0]!)[0]!);
+    const heard = me.inbox.length;
+    nap(30_000, new Map(), [me, foe]);
+    expect(me.inbox).toHaveLength(heard);
+    expect(rooms.nextDue()).toBe(now + TURN_MS - 30_000);
+    expect(me.fire(cellsOf(target[0]!)[1]!).state.view!.shots).toBe(2);
+    wait(rooms.nextDue() - now - 1);
+    expect(me.state.view!.turn).toBe('me');
+    wait(1);
+    expect(foe.state.view!.turn).toBe('me');
+  });
+
+  it('пропавший до сна не получает времени заново, пропавший во сне — с пробуждения', () => {
+    const { me, foe } = battle();
+    const saved = new Map<string, { text: string; at: number }>();
+    rooms.drop(me);
+    nap(50_000, saved, [foe]);
+    expect(foe.state.foe!.online).toBe(false);
+    wait(OFFLINE_MS - 50_000);
+    expect(foe.state).toMatchObject({ phase: 'over', reason: 'offline' });
+    const other = battle();
+    nap(50_000, saved, [other.foe]);
+    expect(other.foe.state).toMatchObject({ foe: { online: false }, graceMs: OFFLINE_MS });
+  });
+
+  it('закрытая комната стирается, чужая или занятая метка места не даёт', () => {
+    const [a, b] = pair();
+    const { code, token } = a.seat;
+    expect(rooms.attach(new Player(), code, 'x')).toBe(false);
+    expect(rooms.attach(new Player(), code, token)).toBe(false);
+    rooms.takeChanges();
+    b.say({ t: 'leave' });
+    expect(rooms.takeChanges()).toEqual([{ code, text: null }]);
+    expect([rooms.nextDue(), rooms.isWatchful]).toEqual([Infinity, false]);
   });
 });

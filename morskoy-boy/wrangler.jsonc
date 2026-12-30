@@ -1,0 +1,21 @@
+// Сервер комнат для Cloudflare. Проверка здесь: npm run cloud. Размещать только с согласия владельца.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "morskoy-boy-rooms",
+  "main": "server/cloud.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "send_metrics": false,
+  // Журнал не ведём: в нём остались бы адреса игроков.
+  "observability": { "enabled": false },
+  "durable_objects": { "bindings": [{ "name": "HALL", "class_name": "Hall" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Hall"] }],
+  // Только для проверок на компьютере: рядом с комнатами лежит сама игра.
+  "env": {
+    "local": {
+      "durable_objects": { "bindings": [{ "name": "HALL", "class_name": "Hall" }] },
+      "assets": { "directory": "dist-e2e" }
+    }
+  }
+}

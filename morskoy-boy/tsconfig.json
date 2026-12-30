@@ -15,5 +15,6 @@
     "noEmit": true,
     "skipLibCheck": true
   },
-  "include": ["src", "tests", "server", "*.config.ts"]
+  "include": ["src", "tests", "server", "*.config.ts"],
+  "exclude": ["server/cloud.ts"]
 }
