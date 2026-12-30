@@ -35,9 +35,9 @@ const opened = (page: Page) => page.evaluate(() => document.documentElement.data
 
 test('«Наши игры»: своя отмечена, остальные можно скачать', async ({ page }) => {
   await shelf(page);
-  await expect(page.locator('.library-item span')).toHaveText(['Сапёр', 'Шарики', 'Судоку', 'Десятка', 'Морской бой', 'Угадай слово', 'Филворды', 'Стрелки']);
+  await expect(page.locator('.library-item span')).toHaveText(['Сапёр', 'Шарики', 'Судоку', 'Десятка', 'Морской бой', 'Угадай слово', 'Филворды', 'Стрелки', 'Последний сигнал']);
   await expect(page.locator('.library-label')).toHaveText(['Вы здесь']);
-  await expect(page.locator('.library-card button')).toHaveText(Array(7).fill('Скачать'));
+  await expect(page.locator('.library-card button')).toHaveText(Array(8).fill('Скачать'));
   // Все картинки действительно загрузились.
   await expect.poll(() => page.locator('.library img').evaluateAll((all) => all.every((i) => (i as HTMLImageElement).naturalWidth > 0))).toBe(true);
   await page.locator('.library-item').nth(3).tap();
@@ -51,15 +51,15 @@ const links = others.map((g) => `${g.trial};`).join('');
 
 test('касание игры на полке сразу открывает её папку', async ({ page }) => {
   await shelf(page);
-  for (const name of ['Сапёр', 'Шарики', 'Судоку', 'Морской бой', 'Угадай слово', 'Филворды', 'Стрелки']) await page.getByRole('button', { name: `${name}, Скачать` }).tap();
+  for (const name of ['Сапёр', 'Шарики', 'Судоку', 'Морской бой', 'Угадай слово', 'Филворды', 'Стрелки', 'Последний сигнал']) await page.getByRole('button', { name: `${name}, Скачать` }).tap();
   expect(await opened(page)).toBe(links);
 });
 
 test('карточка и кнопка «Скачать» открывают ту же папку, по одному разу', async ({ page }) => {
   await shelf(page);
-  for (const i of [0, 1, 2, 4, 5, 6, 7]) await page.locator('.library-card h2').nth(i).tap();
+  for (const i of [0, 1, 2, 4, 5, 6, 7, 8]) await page.locator('.library-card h2').nth(i).tap();
   expect(await opened(page)).toBe(links);
-  for (const name of ['Сапёр', 'Шарики', 'Судоку', 'Морской бой', 'Угадай слово', 'Филворды', 'Стрелки']) await page.getByRole('button', { name: `Скачать: ${name}` }).tap();
+  for (const name of ['Сапёр', 'Шарики', 'Судоку', 'Морской бой', 'Угадай слово', 'Филворды', 'Стрелки', 'Последний сигнал']) await page.getByRole('button', { name: `Скачать: ${name}` }).tap();
   expect(await opened(page)).toBe(links + links);
 });
 
