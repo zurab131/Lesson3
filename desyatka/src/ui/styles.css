@@ -275,7 +275,12 @@ h2:focus-visible { outline: none; }
 .hero h1 { font-size: min(3.375rem, 15vw); line-height: 1.05; letter-spacing: -0.02em; }
 .hero .days { font-size: 1.0625rem; color: var(--accent); }
 .hero p { margin-top: 4px; font-size: 1.1875rem; font-weight: 600; color: var(--quiet); }
-.land { flex: 1 0 236px; max-height: 300px; width: 100%; }
+/* Картина уступает место кнопкам: полка «Наши игры» видна без прокрутки, а на обычном телефоне и всё меню. */
+.land {
+  flex: 1 0 clamp(110px, calc(100vh - 640px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)), 236px);
+  max-height: 300px;
+  width: 100%;
+}
 .cover .menu { max-width: 400px; margin-top: 18px; }
 [data-theme='contrast'] .land { flex: 0 0 40px; }
 .notice {
@@ -771,7 +776,11 @@ h2:focus-visible { outline: none; }
 @media (max-height: 700px) {
   .cover { padding-top: calc(16px + env(safe-area-inset-top, 0px)); padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
   .hero h1 { font-size: min(3rem, 14vw); }
-  .land { flex-basis: 200px; }
+  .land { flex-basis: 110px; }
+}
+@media (max-height: 600px) {
+  .land { flex-basis: 80px; }
+  .cover .menu { margin-top: 10px; }
 }
 
 /* Низкое широкое окно: поле слева, действия справа. */
@@ -783,4 +792,8 @@ h2:focus-visible { outline: none; }
   .stage { height: 100%; margin: 0 8px; }
   .game > .dock { align-items: center; width: 250px; height: auto; margin: 0; }
   .message-panel p { min-height: 90px; }
+  .choice { padding: 8px; }
+  .choice p { margin-bottom: 6px; font-size: 0.9375rem; }
+  .choice .menu { grid-gap: 6px; }
+  .choice .button { min-height: 54px; padding: 4px 6px; font-size: 0.9375rem; line-height: 1.1; }
 }

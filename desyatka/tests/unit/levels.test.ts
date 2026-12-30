@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { hasPair, pairsOf, replay, statusOf, suits, type Board, type Game, type Move } from '../../src/engine/game';
 import { search, solve } from '../../src/engine/solver';
@@ -20,6 +21,13 @@ describe('путешествие', () => {
   it('каждый из 100 уровней очищается в пределах своих добавлений', () => {
     expect(LEVEL_COUNT).toBe(100);
     for (const i of all) clears(levelGame(i), levelSolution(i));
+  });
+
+  it('отдельная программа на Python считает те же добавления и очки', () => {
+    // docs/level-proof.tsv создан tools/prove-levels.py: правила там написаны заново, без кода игры.
+    const rows = readFileSync('docs/level-proof.tsv', 'utf8').trim().split('\n').slice(1).map((row) => row.split('\t'));
+    const mine = all.map((i) => replay(levelGame(i).start, levelGame(i).limit, 0, levelSolution(i))!);
+    expect(rows.map((r) => [Number(r[3]), Number(r[4])])).toEqual(mine.map((game) => [game.added, game.score]));
   });
 
   it('есть уровни совсем без добавлений, первый — такой', () => {

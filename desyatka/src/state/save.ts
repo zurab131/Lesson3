@@ -1,7 +1,8 @@
 import { replay, type Game, type Move } from '../engine/game';
 import { FIRST_DAILY, LEVEL_COUNT, modeGame, TIER_COUNT, type Mode } from '../levels';
 import { isDay } from '../levels/days';
-import { FREE_HINTS, IDLE_LIMIT_MS } from './session';
+import { FREE_HINTS } from '../canon/rules';
+import { IDLE_LIMIT_MS } from './session';
 
 export const SAVE_VERSION = 1;
 
@@ -12,6 +13,8 @@ export interface SavedGame {
   id: string;
   hints: number;
   hintExtra: number;
+  /** Номера выданных наград. */
+  grants: string[];
   hintAt: string;
   selected: number | null;
   elapsedMs: number;
@@ -61,6 +64,9 @@ function validate(raw: unknown): SavedGame | null {
   if (!game || (s.extra > 0 && s.moves.length === 0 && s.idleMs === null)) return null;
 
   const { hints, hintExtra, hintAt, selected, elapsedMs, idleMs } = s;
+  // До версии 0.6.0 номеров не было.
+  const grants = s.grants ?? [];
+  if (!Array.isArray(grants) || !grants.every((id) => typeof id === 'string')) return null;
   if (!isCount(hints) || !isCount(hintExtra) || hints > FREE_HINTS + hintExtra) return null;
   if (typeof hintAt !== 'string') return null;
   if (selected !== null && !(isCount(selected) && game.board[selected])) return null;
@@ -68,5 +74,5 @@ function validate(raw: unknown): SavedGame | null {
   if (idleMs === null) {
     if (elapsedMs > 0 || hints > 0 || s.moves.length > 0) return null;
   } else if (typeof idleMs !== 'number' || !(idleMs >= 0 && idleMs <= IDLE_LIMIT_MS)) return null;
-  return { game, mode, id: s.id, hints, hintExtra, hintAt, selected, elapsedMs, idleMs };
+  return { game, mode, id: s.id, hints, hintExtra, grants, hintAt, selected, elapsedMs, idleMs };
 }

@@ -13,14 +13,21 @@ android {
     defaultConfig {
         applicationId "com.g004.desyatka.dev"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 8
-        versionName "0.5.3"
+        versionCode 9
+        versionName "0.6.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
+    }
+    flavorDimensions = ['ads']
+    productFlavors {
+        // Обычная: без сети и рекламных библиотек, работает на любом телефоне, в том числе Huawei.
+        offline { dimension 'ads' }
+        // С настоящим модулем AdMob и тестовыми номерами Google. Собирается отдельно.
+        admob { dimension 'ads' }
     }
     // Один и тот же отладочный ключ нужен, чтобы новая версия ставилась поверх старой.
     def sharedDebugKey = rootProject.file('debug.keystore')
@@ -41,6 +48,11 @@ dependencies {
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
+    implementation "androidx.webkit:webkit:$rootProject.ext.androidxWebkitVersion"
+    // Той же версии, что приходит с рекламой: нужен GameApplication.
+    admobImplementation 'androidx.work:work-runtime:2.7.0'
+    admobImplementation 'com.google.android.gms:play-services-ads:25.6.0'
+    admobImplementation 'com.google.android.ump:user-messaging-platform:4.0.0'
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"

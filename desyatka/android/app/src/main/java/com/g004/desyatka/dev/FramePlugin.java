@@ -1,5 +1,6 @@
 package com.g004.desyatka.dev;
 
+import android.content.Context;
 import android.graphics.Color;
 import android.os.Build;
 import com.getcapacitor.Plugin;
@@ -12,6 +13,19 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 public class FramePlugin extends Plugin {
 
     private Integer color;
+
+    /** Знак на время запуска в том оформлении, которое игрок выбрал в прошлый раз. */
+    static int launchMark(Context context) {
+        boolean dark = context.getSharedPreferences("launch", Context.MODE_PRIVATE).getBoolean("dark", true);
+        return dark ? R.drawable.launch_mark_dark : R.drawable.launch_mark_light;
+    }
+
+    /** Первый экран игры нарисован: знак запуска можно убрать. */
+    @PluginMethod
+    public void ready(PluginCall call) {
+        getActivity().runOnUiThread(((GameActivity) getActivity())::hideMark);
+        call.resolve();
+    }
 
     @PluginMethod
     public void setColor(PluginCall call) {
@@ -31,6 +45,7 @@ public class FramePlugin extends Plugin {
 
     /** Система запоминает заставку следующего запуска. До Android 12 она всегда тёмная. */
     private void rememberSplash(boolean dark) {
+        getContext().getSharedPreferences("launch", Context.MODE_PRIVATE).edit().putBoolean("dark", dark).apply();
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return;
         int theme = dark ? R.style.AppTheme_NoActionBarLaunch : R.style.AppTheme_NoActionBarLaunchLight;
         getActivity().getSplashScreen().setSplashScreenTheme(theme);

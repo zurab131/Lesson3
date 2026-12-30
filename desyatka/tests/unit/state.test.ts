@@ -2,7 +2,6 @@ import * as fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
 import { hasPair, pairsOf } from '../../src/engine/game';
 import { LEVEL_COUNT, TIER_COUNT, type Mode } from '../../src/levels';
-import { askReward, type RewardEvents } from '../../src/platform/rewards';
 import { QueuedWriter } from '../../src/platform/storage';
 import { parseFree, recordLoss, recordWin, skipFree } from '../../src/state/free';
 import { isUnlocked, nextLevel, parseProgress, recordLevel, starCount } from '../../src/state/progress';
@@ -18,7 +17,8 @@ const fakeClock = () => {
 const round = (session: Session) => parseGame(serializeGame(session.snapshot()));
 const level = (index: number): Mode => ({ kind: 'level', index });
 const MEGA: Mode = { kind: 'free', tier: 4, index: 0 };
-const reward = (session: Session, prize: 'add' | 'hint') => session.redeem(session.ask(prize)!);
+let ads = 0;
+const reward = (session: Session, prize: 'add' | 'hint') => session.redeem(prize === 'add' ? 'continue_game' : 'extra_hint', `ad-${++ads}`);
 
 /** Любой ход: первая или pick-я пара, а если пар нет — добавление. */
 const step = (session: Session, pick = 0): boolean => {
@@ -280,50 +280,35 @@ describe('награда за рекламу', () => {
     }
   });
 
-  it('запрос действует один раз и только в своей партии', () => {
+  it('награда с тем же номером второй раз ничего не даёт, законченная игра не оживает', () => {
     const session = stuck();
-    const ticket = session.ask('add')!;
-    const other = stuck('other');
-    expect(other.redeem(ticket)).toBe(false);
-    expect([other.status, other.game.extra]).toEqual(['stuck', 0]);
-    expect([session.redeem(ticket), session.redeem(ticket), session.game.extra]).toEqual([true, false, 1]);
+    expect([session.redeem('continue_game', 'x'), session.redeem('continue_game', 'x'), session.game.extra]).toEqual([true, false, 1]);
+    while (session.status !== 'stuck' && !session.isFinished) step(session);
+    const next = Session.restore(round(session)!, () => 0);
+    expect(next.redeem('continue_game', 'x'), 'номер помнится и после перезапуска').toBe(false);
     const end = stuck();
-    const late = end.ask('add')!;
     end.giveUp();
-    expect([end.redeem(late), end.status], 'законченная игра не оживает').toEqual([false, 'lost']);
+    expect([end.redeem('continue_game', 'y'), end.status]).toEqual([false, 'lost']);
   });
 
-  it('просить не о чем — запроса нет; награды не смешиваются', () => {
+  it('просить не о чем — награды нет; награды не смешиваются', () => {
     const session = Session.start(level(29), 'id', () => 0);
-    expect([session.ask('add'), session.ask('hint')]).toEqual([null, null]);
-    expect(stuck().ask('hint')).toBeNull();
+    expect([session.needs('continue_game'), session.needs('extra_hint'), session.redeem('extra_hint', 'a')]).toEqual([false, false, false]);
+    expect(stuck().needs('extra_hint')).toBe(false);
     for (let i = 0; i < 3; i++) {
       session.useHint();
       step(session);
     }
-    const ticket = session.ask('hint')!;
-    expect([session.redeem(ticket), session.redeem(ticket), session.hintsLeft, session.game.extra]).toEqual([true, false, 1, 0]);
+    expect([session.redeem('extra_hint', 'a'), session.redeem('extra_hint', 'a'), session.hintsLeft, session.game.extra]).toEqual([true, false, 1, 0]);
   });
 
-  it('ответ один, сколько бы событий ни прислал ролик', async () => {
-    const run = (play: (on: RewardEvents) => void) => askReward({ show: (_, on) => play(on) }, 'add');
-    expect(await run((on) => { on.earned(); on.earned(); on.closed(); on.closed(); on.unavailable(); })).toBe('earned');
-    expect(await run((on) => { on.closed(); on.earned(); on.closed(); })).toBe('closed');
-    expect(await run((on) => { on.unavailable(); on.earned(); on.closed(); })).toBe('unavailable');
-    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    expect(await run(() => { throw new Error('нет сети'); })).toBe('unavailable');
-  });
-
-  it('пока ролик не закрыт, ответа нет', async () => {
-    let on!: RewardEvents;
-    let answer = '';
-    const wait = askReward({ show: (_, events) => (on = events) }, 'hint').then((result) => (answer = result));
-    on.earned();
-    await Promise.resolve();
-    expect(answer).toBe('');
-    on.closed();
-    await wait;
-    expect(answer).toBe('earned');
+  it('партия из версии 0.5.3, где номеров наград не было, открывается', () => {
+    const session = stuck();
+    reward(session, 'add');
+    const old = JSON.parse(serializeGame(session.snapshot()));
+    delete old.grants;
+    expect(parseGame(JSON.stringify(old))).toEqual({ ...session.snapshot(), grants: [] });
+    expect(parseGame(JSON.stringify({ ...old, grants: [1] }))).toBeNull();
   });
 });
 
@@ -392,4 +377,14 @@ it('запись идёт по очереди, остаётся последне
   writer.write('game', '4');
   await writer.flush();
   expect(log).toEqual(['3', '4']);
+});
+
+it('ключ, который не прочитался, не перезаписывается', async () => {
+  const log: string[] = [];
+  const writer = new QueuedWriter({ get: async () => null, set: async (key) => void log.push(key) });
+  writer.protect('progress');
+  writer.write('progress', '{}');
+  writer.write('settings', '{}');
+  await writer.flush();
+  expect(log).toEqual(['settings']);
 });

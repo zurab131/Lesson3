@@ -1,8 +1,9 @@
 import { wall } from '../art/desk';
 import { addsLeft, columnOf, COLUMNS, emptiedRows, hasPair, leftOn, linkOf, pairsOf, rowOf, suits, type Link } from '../engine/game';
+import type { CanonStrings } from '../canon/texts';
 import { fill, formatTime, modeName, type Strings } from '../i18n';
 import type { Cue } from '../platform/feedback';
-import type { Prize, RewardResult } from '../platform/rewards';
+import type { Reward } from '../platform/ads/controller';
 import { Adviser } from '../state/adviser';
 import type { Action, Session } from '../state/session';
 import { hasEffects, type Settings } from '../state/settings';
@@ -23,8 +24,10 @@ export interface GameHandlers {
   /** Итог на экране. */
   ended(): void;
   again(): void;
-  /** Показывает рекламу и отвечает, чем она кончилась. */
-  watchAd(prize: Prize): Promise<RewardResult>;
+  /** Игрок выбрал рекламу за добавление. */
+  watchAd(): void;
+  /** Бесплатные советы кончились. */
+  offerHint(): void;
 }
 
 export interface Ending {
@@ -63,13 +66,12 @@ export class GameScreen {
   private messageTimer = 0;
   private finaleTimer = 0;
   private finale = false;
-  /** Ролик уже запрошен: второе касание второго не запросит. */
-  private watching = false;
   private backdrop: HTMLElement | null = null;
 
   constructor(
     private readonly session: Session,
     private readonly text: Strings,
+    private readonly canon: CanonStrings,
     private readonly settings: Settings,
     private readonly calm: boolean,
     private readonly on: GameHandlers,
@@ -82,8 +84,11 @@ export class GameScreen {
       h('button', { class: `tool ${name}`, onclick }, icon(picture), h('span', { class: 'label' }, label), h('small', { 'aria-hidden': 'true' }));
     this.undo = tool('undo', 'undo', t.undo, () => this.act({ type: 'undo' }));
     this.adder = tool('add', 'plus', t.add, () => this.addNumbers());
-    this.hint = tool('hint-key', 'bulb', t.hint, () => this.openHint());
+    this.hint = tool('hint-key hint-button', 'bulb', t.hint, () => this.openHint());
     this.hint.append(icon('play'));
+    const count = this.hint.querySelector('small')!;
+    count.removeAttribute('aria-hidden');
+    count.setAttribute('role', 'img');
     this.actions = h('div', { class: 'tools' }, this.undo, this.adder, this.hint);
     this.stage.append(this.board.element);
     this.element = h(
@@ -233,49 +238,28 @@ export class GameScreen {
   }
 
   /** Ходов нет и добавления кончились: вернуться туда, где можно победить, взять ещё добавление за рекламу или закончить. Решает только игрок. */
-  private offerChance(noAd = false): void {
-    const { text: t, session, on } = this;
+  offerChance(note = ''): void {
+    const { text: t, canon, session, on } = this;
     const end = () => {
-      if (this.watching) return;
       session.giveUp();
       on.cue('over');
       on.changed();
       this.finish();
     };
-    const card = this.choice('stuck', noAd ? t.noAdStuck : t.stuck, [
-      h('button', { class: 'button primary', onclick: () => !this.watching && this.goBack() }, icon('undo'), h('span', {}, t.goBack)),
-      h('button', { class: 'button', onclick: () => void this.earn('add') }, icon('play'), h('span', {}, t.addForAd)),
-      h('button', { class: 'button quiet', onclick: end }, t.giveUp),
+    const card = this.choice('stuck', note || t.stuck, [
+      h('button', { class: 'button primary', onclick: () => this.goBack() }, icon('undo'), h('span', {}, t.goBack)),
+      h('button', { class: 'button', onclick: on.watchAd }, icon('play'), h('span', {}, canon.tryForAd)),
+      h('button', { class: 'button quiet', onclick: end }, canon.giveUp),
     ]);
     this.guard(card);
   }
 
-  private offerHint(noAd = false): void {
-    const { text: t } = this;
-    this.choice('advice', noAd ? t.noAdHint : t.noHints, [
-      h('button', { class: 'button primary', onclick: () => void this.earn('hint') }, icon('play'), h('span', {}, t.hintForAd)),
-      h('button', { class: 'button quiet', onclick: () => this.closeHint() }, t.noHint),
-    ]);
-  }
-
-  private async earn(prize: Prize): Promise<void> {
-    const { session, on } = this;
-    const ticket = session.ask(prize);
-    if (!ticket || this.watching) return;
-    this.watching = true;
-    const result = await on.watchAd(prize);
-    this.watching = false;
-    if (result === 'earned' && session.redeem(ticket)) {
-      on.changed();
-      this.showActions();
-      this.render();
-      if (prize === 'hint') this.openHint();
-      else this.addNumbers();
-    } else if (prize === 'add') {
-      this.offerChance(result === 'unavailable');
-    } else {
-      this.offerHint(result === 'unavailable');
-    }
+  /** Награда уже у партии: показать, что она дала. */
+  rewarded(reward: Reward): void {
+    this.showActions();
+    this.render();
+    if (reward === 'extra_hint') this.openHint();
+    else this.addNumbers();
   }
 
   /** Карточка выбора растёт вверх, поле под ней не сдвигается. Место для покупки «Играть без рекламы» — перед последней кнопкой. */
@@ -377,7 +361,7 @@ export class GameScreen {
       return;
     }
     if (!session.useHint()) {
-      this.offerHint();
+      this.on.offerHint();
       return;
     }
     this.on.changed();
@@ -445,9 +429,11 @@ export class GameScreen {
     this.adder.classList.toggle('spent', adds <= 0);
     this.adder.querySelector('small')!.textContent = String(adds);
     this.adder.setAttribute('aria-label', `${t.add}, ${t.leftAdds} ${adds}`);
-    this.hint.querySelector('small')!.textContent = hintsLeft > 0 ? String(hintsLeft) : '';
+    const count = this.hint.querySelector('small')!;
+    count.textContent = hintsLeft > 0 ? String(hintsLeft) : '';
+    count.setAttribute('aria-label', hintsLeft > 0 ? `${this.canon.hintsLeft} ${hintsLeft}` : this.canon.forAd);
     this.hint.querySelector('.icon-play')!.classList.toggle('shown', hintsLeft <= 0);
-    this.hint.setAttribute('aria-label', `${t.hint}, ${hintsLeft > 0 ? `${t.leftAdds} ${hintsLeft}` : t.forAd}`);
+    this.hint.setAttribute('aria-label', `${t.hint}, ${hintsLeft > 0 ? `${t.leftAdds} ${hintsLeft}` : this.canon.forAd}`);
     const left = leftOn(game.board);
     this.left.textContent = String(left);
     this.left.prepend(icon('sheet'));

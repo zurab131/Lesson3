@@ -17,11 +17,20 @@ export const deviceStore: KeyValueStore = {
  */
 export class QueuedWriter {
   private readonly pending = new Map<string, string>();
+  private readonly locked = new Set<string>();
   private working: Promise<void> | null = null;
 
   constructor(private readonly store: KeyValueStore) {}
 
+  /** Ключ не удалось прочитать: на телефоне может лежать целая запись, и писать поверх неё нельзя. */
+  protect(key: string): void {
+    this.locked.add(key);
+  }
+
   write(key: string, value: string): void {
+    if (this.locked.has(key)) return;
+    // Новое значение встаёт в конец очереди: порядок записи такой же, как порядок событий.
+    this.pending.delete(key);
     this.pending.set(key, value);
     this.working ??= this.drain();
   }

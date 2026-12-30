@@ -1,23 +1,13 @@
 import { add, backTo, grant, pair, statusOf, undo, type Game } from '../engine/game';
 import { modeGame, type Mode } from '../levels';
-import type { Prize } from '../platform/rewards';
+import { FREE_HINTS, hintsLeft } from '../canon/rules';
+import type { Reward } from '../platform/ads/controller';
 import type { SavedGame } from './save';
 
 export type Action = { type: 'pair'; a: number; b: number } | { type: 'undo' | 'add' } | { type: 'back'; keep: number };
 
-/** Бесплатные советы на поле. Каждый следующий — за просмотр рекламы. */
-export const FREE_HINTS = 3;
-
 /** Столько время идёт без ходов, потом замирает до следующего хода. */
 export const IDLE_LIMIT_MS = 120_000;
-
-/** Право на одну награду: только этой партии и только за этот запрос. */
-export interface Ticket {
-  readonly game: string;
-  readonly prize: Prize;
-  /** Сколько таких наград уже было. */
-  readonly after: number;
-}
 
 /** Монотонные часы, мс. */
 export type Clock = () => number;
@@ -36,6 +26,8 @@ export class Session {
     private hintCount: number,
     /** Советы, полученные за рекламу. */
     private hintExtra: number,
+    /** Номера уже выданных наград: одна награда — один раз, даже после сбоя. */
+    private grants: readonly string[],
     /** Поле, для которого показан последний совет. */
     private hintAt: string,
     private chosen: number | null,
@@ -46,13 +38,13 @@ export class Session {
   ) {}
 
   static start(mode: Mode, id: string, clock: Clock): Session {
-    return new Session(modeGame(mode), mode, id, 0, 0, '', null, 0, null, clock);
+    return new Session(modeGame(mode), mode, id, 0, 0, [], '', null, 0, null, clock);
   }
 
   /** Восстановленная партия всегда стоит на паузе. */
   static restore(saved: SavedGame, clock: Clock): Session {
-    const { game, mode, id, hints, hintExtra, hintAt, selected, elapsedMs, idleMs } = saved;
-    const session = new Session(game, mode, id, hints, hintExtra, hintAt, selected, elapsedMs, idleMs, clock);
+    const { game, mode, id, hints, hintExtra, grants, hintAt, selected, elapsedMs, idleMs } = saved;
+    const session = new Session(game, mode, id, hints, hintExtra, grants, hintAt, selected, elapsedMs, idleMs, clock);
     session.paused = true;
     return session;
   }
@@ -71,7 +63,7 @@ export class Session {
   }
 
   get hintsLeft(): number {
-    return FREE_HINTS + this.hintExtra - this.hintCount;
+    return hintsLeft(this.hintCount, this.hintExtra);
   }
 
   get canUndo(): boolean {
@@ -142,24 +134,19 @@ export class Session {
     return true;
   }
 
-  /** Запрос награды. Если просить не о чем, его нет. */
-  ask(prize: Prize): Ticket | null {
-    const needed = prize === 'add' ? this.status === 'stuck' : this.status === 'playing' && this.hintsLeft <= 0;
-    return needed ? { game: this.id, prize, after: this.given(prize) } : null;
+  /** Есть ли о чём просить: добавление нужно только в тупике, совет — когда бесплатные кончились. */
+  needs(reward: Reward): boolean {
+    return reward === 'continue_game' ? this.status === 'stuck' : this.status === 'playing' && this.hintsLeft <= 0;
   }
 
-  /** Выдаёт ровно одно добавление или один совет. Чужой, старый и уже использованный запрос ничего не даёт. */
-  redeem(ticket: Ticket): boolean {
-    const { game, prize, after } = ticket;
-    if (game !== this.id || after !== this.given(prize) || !this.ask(prize)) return false;
-    if (prize === 'hint') this.hintExtra++;
+  /** Выдаёт ровно одно добавление или один совет. Награда с тем же номером второй раз ничего не даёт. */
+  redeem(reward: Reward, id: string): boolean {
+    if (this.grants.includes(id) || !this.needs(reward)) return false;
+    this.grants = [...this.grants, id];
+    if (reward === 'extra_hint') this.hintExtra++;
     else this.current = grant(this.current);
     this.syncTimer();
     return true;
-  }
-
-  private given(prize: Prize): number {
-    return prize === 'add' ? this.current.extra : this.hintExtra;
   }
 
   /** Игрок сам закончил игру. */
@@ -187,6 +174,7 @@ export class Session {
       id: this.id,
       hints: this.hintCount,
       hintExtra: this.hintExtra,
+      grants: this.grants.slice(-20),
       hintAt: this.hintAt,
       selected: this.chosen,
       elapsedMs: Math.round(this.elapsedMs),
@@ -210,3 +198,4 @@ export class Session {
   }
 }
 
+export { FREE_HINTS };

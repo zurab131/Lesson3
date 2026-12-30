@@ -77,7 +77,7 @@ function tallGame() {
     for (let n = 0; n < 400 && session.status !== 'won'; n++) {
       if (session.game.board.length > 160 && session.status === 'playing') return serializeGame(session.snapshot());
       const pairs = pairsOf(session.game.board);
-      if (session.status === 'stuck') session.redeem(session.ask('add')!);
+      if (session.status === 'stuck') session.redeem('continue_game', `ad-${n}`);
       else if (pairs.length) session.dispatch({ type: 'pair', a: pairs[0]![0], b: pairs[0]![1] });
       else session.dispatch({ type: 'add' });
     }
@@ -94,11 +94,7 @@ async function toDeadEnd(page: Page) {
   await page.waitForTimeout(450);
 }
 const ad = (page: Page) => page.getByRole('dialog', { name: 'Здесь будет реклама' });
-async function watchAd(page: Page) {
-  await expect(button(page, 'Готово')).toBeDisabled();
-  await expect(button(page, 'Готово')).toBeEnabled({ timeout: 8000 });
-  await button(page, 'Готово').tap();
-}
+const watchAd = (page: Page) => button(page, 'Готово').tap();
 const hide = (page: Page, state: 'hidden' | 'visible') =>
   page.evaluate((s) => {
     Object.defineProperty(document, 'visibilityState', { value: s, configurable: true });
@@ -295,19 +291,19 @@ test('добавление за рекламу: закрытый ролик и �
   await toDeadEnd(page);
   const cells = await page.locator('.board .cell').count();
   for (const close of [() => button(page, 'Закрыть без награды').tap(), () => page.keyboard.press('Escape')]) {
-    await button(page, 'Добавление за рекламу').tap();
+    await button(page, 'Посмотреть рекламу и продолжить').tap();
     await expect(ad(page)).toBeVisible();
     await close();
     await expect(ad(page)).toHaveCount(0);
     await expect(page.locator('.stuck')).toContainText('Пар нет');
     await page.waitForTimeout(450);
   }
-  await button(page, 'Добавление за рекламу').tap();
+  await button(page, 'Посмотреть рекламу и продолжить').tap();
   await button(page, 'Проверка: рекламы нет').tap();
   await expect(page.locator('.stuck')).toContainText('Реклама сейчас недоступна');
   expect(await saved(page, 'game')).toMatchObject({ extra: 0 });
   await page.waitForTimeout(450);
-  await button(page, 'Добавление за рекламу').evaluate((e: HTMLElement) => { e.click(); e.click(); });
+  await button(page, 'Посмотреть рекламу и продолжить').evaluate((e: HTMLElement) => { e.click(); e.click(); });
   await expect(page.locator('.sheet')).toHaveCount(1);
   await watchAd(page);
   await expect(page.locator('.tools')).toBeVisible();
@@ -316,19 +312,65 @@ test('добавление за рекламу: закрытый ролик и �
   expect(await saved(page, 'game')).toMatchObject({ extra: 1 });
 });
 
-test('в фоне отсчёт ролика стоит, перезапуск посреди ролика партию не портит', async ({ page }) => {
+test('перезапуск посреди ролика партию не портит, рекламу не включает; заработанное не теряется', async ({ page }) => {
   await toDeadEnd(page);
   const before = await look(page);
-  await button(page, 'Добавление за рекламу').tap();
+  await button(page, 'Посмотреть рекламу и продолжить').tap();
   await hide(page, 'hidden');
-  const count = await page.locator('.ad-count').textContent();
-  await page.waitForTimeout(2200);
-  await expect(page.locator('.ad-count')).toHaveText(count!);
+  await expect(ad(page), 'уход в фон ролик не меняет').toBeVisible();
+  const asked = await saved(page, 'ad');
+  expect(asked).toMatchObject({ reward: 'continue_game', stage: 'asked' });
   await page.reload();
+  await expect(page.locator('.sheet')).toHaveCount(0);
   await page.locator('.menu .primary').tap();
   await expect(page.locator('.stuck')).toBeVisible();
   expect(await look(page)).toEqual(before);
   expect(await saved(page, 'game')).toMatchObject({ extra: 0 });
+  // Телефон закрыл игру сразу после подтверждения награды: она выдаётся при запуске, и только один раз.
+  for (let i = 0; i < 2; i++) {
+    await put(page, { ad: { ...asked, stage: 'earned' } });
+    await page.reload();
+    await page.locator('.menu .primary').tap();
+    await expect(tool(page, 'add')).toHaveAttribute('aria-label', 'Добавить, осталось 1');
+    expect(await saved(page, 'game')).toMatchObject({ extra: 1, grants: [asked.id] });
+    expect(await saved(page, 'ad')).toBeNull();
+  }
+});
+
+test('пока игрок решает про рекламу, время стоит и поле скрыто', async ({ page }) => {
+  await open(page, 25, { reduceMotion: true });
+  await play(page, [firstPair(25)]);
+  await button(page, 'Назад').tap();
+  await put(page, { game: { ...(await saved(page, 'game')), hints: 3 } });
+  await page.reload();
+  await page.locator('.menu .primary').tap();
+  await tool(page, 'hint-key').tap();
+  const time = await page.locator('#time').textContent();
+  await expect(page.locator('.cell .digit').first()).toBeHidden();
+  await page.waitForTimeout(1500);
+  await button(page, 'Посмотреть рекламу и получить совет').tap();
+  await expect(page.locator('#time')).toHaveText(time!);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.sheet')).toHaveCount(0);
+  await expect(page.locator('.cell .digit').first()).toBeVisible();
+  await expect(page.locator('#time')).not.toHaveText(time!, { timeout: 3000 });
+});
+
+test('магазинная сборка: пробного окна и покупки нет, без рекламы игра идёт дальше', async ({ page }) => {
+  await page.goto('/?build=store');
+  await put(page, { game: nearDeadEnd() });
+  await page.reload();
+  await page.locator('.menu .primary').tap();
+  await play(page, LOSING.slice(-1));
+  await page.waitForTimeout(450);
+  await button(page, 'Посмотреть рекламу и продолжить').tap();
+  await expect(page.locator('.stuck')).toContainText('Реклама сейчас недоступна');
+  await expect(page.locator('.sheet')).toHaveCount(0);
+  await expect(page.getByText(/пробное|купить/i)).toHaveCount(0);
+  await page.waitForTimeout(450);
+  await button(page, 'Вернуться назад').tap();
+  await expect(page.locator('.tools')).toBeVisible();
 });
 
 test('совет в три шага; три бесплатны, четвёртый за рекламу, звезды нет', async ({ page }) => {
@@ -351,8 +393,8 @@ test('совет в три шага; три бесплатны, четвёрты
   await expect(page.locator('.cell.gone')).toHaveCount(6);
   await expect(tool(page, 'hint-key')).toHaveAttribute('aria-label', 'Совет, за просмотр рекламы');
   await tool(page, 'hint-key').tap();
-  await expect(page.locator('.advice')).toContainText('Бесплатные советы закончились');
-  await button(page, 'Получить совет за рекламу').tap();
+  await expect(page.getByRole('dialog', { name: 'Советы закончились' })).toBeVisible();
+  await button(page, 'Посмотреть рекламу и получить совет').tap();
   await watchAd(page);
   await expect(page.locator('.advice')).toContainText('Посмотрите на');
   expect(await saved(page, 'game')).toMatchObject({ hints: 4, hintExtra: 1 });
@@ -363,8 +405,8 @@ test('по советам уровень проходится до конца', 
   await open(page, 3, { reduceMotion: true });
   for (let i = 0; i < 40 && (await page.locator('.result').count()) === 0; i++) {
     await tool(page, 'hint-key').tap();
-    if (await page.getByText('Бесплатные советы закончились').count()) {
-      await button(page, 'Получить совет за рекламу').tap();
+    if (await page.getByText('Советы закончились').count()) {
+      await button(page, 'Посмотреть рекламу и получить совет').tap();
       await watchAd(page);
     }
     while (await page.locator('.advice .primary').count()) await page.locator('.advice .primary').tap();
@@ -387,8 +429,8 @@ test('из безнадёжного поля советы выводят к по
   let backs = 0;
   for (let i = 0; i < 60 && (await page.locator('.result').count()) === 0; i++) {
     await tool(page, 'hint-key').tap();
-    if (await page.getByText('Бесплатные советы закончились').count()) {
-      await page.locator('.advice .quiet').tap();
+    if (await page.getByText('Советы закончились').count()) {
+      await button(page, 'Продолжить без совета').tap();
       // Дальше советы за рекламу. Правка сохранения заменяет ролики.
       await button(page, 'Назад').tap();
       await put(page, { game: { ...(await saved(page, 'game')), hints: 0, hintAt: '' } });
@@ -612,11 +654,11 @@ test('на английских экранах нет русского', async (
   await play(page, LOSING.slice(-1));
   await clean();
   await page.waitForTimeout(450);
-  await button(page, 'One more addition for an ad').tap();
+  await button(page, 'Watch ad and continue').tap();
   await clean();
   await button(page, 'Close without a reward').tap();
   await page.waitForTimeout(450);
-  await button(page, 'End the game').tap();
+  await button(page, 'End game').tap();
   await clean();
   await button(page, 'Back').tap();
   await button(page, 'Settings').tap();
@@ -632,12 +674,12 @@ test('на английских экранах нет русского', async (
   }
 });
 
-test('QA-04: порядок меню, «Наши игры» после кнопок игры, выше настроек', async ({ page }) => {
+test('QA-04: порядок меню, «Наши игры» сразу после «Играть», выше альбома и настроек', async ({ page }) => {
   await open(page, 5);
   await play(page, [firstPair(5)]);
   await button(page, 'Назад').tap();
   const names = await page.locator('.menu .button').evaluateAll((l) => l.map((e) => [...e.childNodes].find((n) => n.nodeType === 3)!.textContent));
-  expect(names).toEqual(['Продолжить', 'Путешествие', 'Задача дня', 'Играть', 'Альбом', 'Медали', 'Наши игры', 'Настройки', 'Как играть']);
+  expect(names).toEqual(['Продолжить', 'Путешествие', 'Задача дня', 'Играть', 'Наши игры', 'Альбом', 'Медали', 'Настройки', 'Как играть']);
 });
 
 const NOW = new Date('2026-12-28T10:00:00Z');
@@ -997,3 +1039,16 @@ for (const [width, height] of SIZES) {
     });
   }
 }
+
+test('полка видна на главном без прокрутки на всех размерах, даже с начатой партией', async ({ page }) => {
+  await page.goto('/');
+  await put(page, { game: nearDeadEnd(), free: { last: 0 } });
+  for (const [width, height] of [[320, 568], [360, 640], [393, 780], [412, 915], [600, 960]] as const) {
+    await page.setViewportSize({ width, height });
+    for (const theme of ['dark', 'light', 'soft', 'contrast']) {
+      await put(page, { settings: { theme } });
+      await page.reload();
+      await expect(page.locator('.shelf-button'), `${width}×${height}, ${theme}`).toBeInViewport({ ratio: 1 });
+    }
+  }
+});

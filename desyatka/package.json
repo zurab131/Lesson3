@@ -1,6 +1,6 @@
 {
   "name": "desyatka-g004",
-  "version": "0.5.3",
+  "version": "0.6.0",
   "scripts": {
     "test": "vitest run",
     "dev": "vite",
@@ -10,6 +10,9 @@
     "build": "tsc && vite build",
     "android:sync": "npm run build && cap sync android",
     "android:apk": "npm run android:sync && node tools/build-apk.mjs",
+    "android:admob": "tsc && vite build --mode admob && cap sync android && node tools/build-apk.mjs --admob",
+    "canon": "node src/canon/check.mjs",
+    "proof": "python3 tools/prove-levels.py > docs/level-proof.tsv",
     "levels": "vite build --ssr tools/make-levels.ts --outDir dist-tools --logLevel error && node dist-tools/make-levels.js",
     "routes": "vite build --ssr tools/make-routes.ts --outDir dist-tools --logLevel error && node dist-tools/make-routes.js"
   },

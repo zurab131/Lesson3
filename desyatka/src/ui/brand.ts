@@ -62,5 +62,5 @@ export function iconSvg(): string {
 export function logoSvg(onDark: boolean): string {
   const color = onDark ? BRAND.paper : BRAND.ink;
   const mark = markTiles(24, 14 + 11.157 - 0.25 * 44.628, 44.628, color, BRAND.coral);
-  return `<svg viewBox="0 0 690 145" aria-hidden="true">${tilesSvg(mark)}<path fill="${color}" d="${WORDMARK}"/></svg>`;
+  return `<svg viewBox="0 0 690 145" aria-hidden="true"><title>GRIDMORO</title>${tilesSvg(mark)}<path fill="${color}" d="${WORDMARK}"/></svg>`;
 }

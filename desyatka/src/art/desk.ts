@@ -68,7 +68,7 @@ const LOOKS: Record<'dark' | 'soft', SoftLook> = {
 };
 
 /** Насколько сцена уменьшена, чтобы тетрадь помещалась между заголовком и кнопками. */
-const fit = (top: number, desk: number) => Math.min(1.25, Math.max(0.6, (desk - top) / 190));
+const fit = (top: number, desk: number) => Math.min(1.25, Math.max(0.34, (desk - top) / 190));
 /** Числа на нарисованном листе. */
 const PAGE = [3, 7, 1, 5, 8, 4, 6, 9, 2, 2, 5, 1, 6, 9, 3, 7] as const;
 
@@ -219,20 +219,22 @@ function pixelHome(width: number, height: number, desk: number, scale: number): 
   squared(p, y);
   const side = Math.min(middle - 16, 43);
 
-  // Окно.
-  const [wx, wy] = [middle - side - 13, y - 52];
-  p.rect(wx - 2, wy - 2, 30, 38, INK.M);
-  p.rect(wx, wy, 26, 34, '#a9cfe6');
-  p.rect(wx, wy + 14, 26, 10, '#cbe2ee');
-  p.disc(wx + 19, wy + 8, 4, '#ffe9a0');
-  p.rect(wx + 3, wy + 9, 8, 3, '#ffffff');
-  p.rect(wx + 5, wy + 7, 4, 2, '#ffffff');
-  p.rect(wx, wy + 24, 26, 10, '#86b27a');
-  p.rect(wx + 8, wy + 21, 12, 4, '#86b27a');
-  p.rect(wx + 12, wy, 2, 34, INK.L);
-  p.rect(wx, wy + 15, 26, 2, INK.L);
-  p.rect(wx - 4, wy + 36, 34, 3, INK.L);
-  p.rect(wx - 4, wy + 39, 34, 1, INK.M);
+  // Окно. На невысоком экране ему нет места под заголовком.
+  if (scale > 0.85) {
+    const [wx, wy] = [middle - side - 13, y - 52];
+    p.rect(wx - 2, wy - 2, 30, 38, INK.M);
+    p.rect(wx, wy, 26, 34, '#a9cfe6');
+    p.rect(wx, wy + 14, 26, 10, '#cbe2ee');
+    p.disc(wx + 19, wy + 8, 4, '#ffe9a0');
+    p.rect(wx + 3, wy + 9, 8, 3, '#ffffff');
+    p.rect(wx + 5, wy + 7, 4, 2, '#ffffff');
+    p.rect(wx, wy + 24, 26, 10, '#86b27a');
+    p.rect(wx + 8, wy + 21, 12, 4, '#86b27a');
+    p.rect(wx + 12, wy, 2, 34, INK.L);
+    p.rect(wx, wy + 15, 26, 2, INK.L);
+    p.rect(wx - 4, wy + 36, 34, 3, INK.L);
+    p.rect(wx - 4, wy + 39, 34, 1, INK.M);
+  }
 
   // Стол.
   p.rect(0, y, p.width, 5, INK.L);

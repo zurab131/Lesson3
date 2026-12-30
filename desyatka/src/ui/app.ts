@@ -1,4 +1,5 @@
 import { homeScene } from '../art/desk';
+import { canonTexts, type CanonStrings } from '../canon/texts';
 import { dictionaries, fill, formatDay, formatTime, modeName, resolveLanguage, type Strings } from '../i18n';
 import { LEVEL_COUNT, PICTURE_SIZE, TIER_COUNT, tierLimit, tierSize, type Mode } from '../levels';
 import { localDay, utcDay } from '../levels/days';
@@ -7,7 +8,8 @@ import { libraryIcons, libraryView } from '../library/view';
 import type { Cue, Feedback } from '../platform/feedback';
 import { TRACKS } from '../platform/music';
 import type { Lifecycle } from '../platform/lifecycle';
-import { askReward, type Prize, type RewardEvents, type RewardResult, type RewardSource } from '../platform/rewards';
+import { offlineAds } from '../platform/ads/adapters';
+import { parsePending, RewardedAds, type AdAdapter, type AdEvent, type PendingReward, type Reward } from '../platform/ads/controller';
 import { QueuedWriter, type KeyValueStore } from '../platform/storage';
 import {
   addPlay,
@@ -44,8 +46,12 @@ export interface AppPlatform {
   feedback: Feedback;
   lifecycle: Lifecycle;
   clock: Clock;
+  /** Откуда берётся реклама. `null` — пробное окно без сети, только для пробной сборки. */
+  ads: AdAdapter | null;
   /** Какие игры стоят на полке «Наши игры». */
   catalog: Catalog;
+  /** В сборке для магазина — false: игры с отметкой «Скоро» исчезнут с полки. */
+  testBuild: boolean;
   /** Число и время по часам телефона. */
   now(): Date;
   createId(): string;
@@ -53,14 +59,10 @@ export interface AppPlatform {
 }
 
 type Toggle = 'sound' | 'vibration' | 'showTimer' | 'highlight' | 'reduceMotion';
-/** Сколько секунд длится пробная реклама. */
-const AD_SECONDS = 5;
 type Screen = 'home' | 'tiers' | 'levels' | 'daily' | 'album' | 'medals' | 'library-page' | 'game';
 
 /** Номер этой игры в каталоге серии. */
 const GAME_ID = 'g004';
-/** В сборке для магазина — false: игры с отметкой «Скоро» исчезнут с полки. */
-const TEST_BUILD = true;
 
 export class DesyatkaApp {
   private readonly writer: QueuedWriter;
@@ -80,16 +82,21 @@ export class DesyatkaApp {
   private gameScreen: GameScreen | null = null;
   private screen: Screen = 'home';
   private damaged = false;
-  /** Пробное окно вместо рекламы. Настоящий источник заменит только его. */
-  private readonly rewards: RewardSource = { show: (_, on) => this.showTestAd(on) };
+  private readonly ads: RewardedAds;
   private sheet: { element: HTMLElement; back: () => void; from: Element | null } | null = null;
 
   constructor(private readonly root: HTMLElement, private readonly platform: AppPlatform) {
     this.writer = new QueuedWriter(platform.store);
+    this.ads = new RewardedAds(platform.ads ?? offlineAds((_, on) => this.openTestAd(on)), {
+      createId: platform.createId,
+      save: (pending) => this.savePending(pending),
+      apply: (pending) => this.applyReward(pending),
+      isHidden: () => document.visibilityState === 'hidden',
+    });
   }
 
   async start(): Promise<void> {
-    const [settings, progress, free, daily, awards, game] = await Promise.all(['settings', 'progress', 'free', 'daily', 'awards', 'game'].map((key) => this.read(key)));
+    const [settings, progress, free, daily, awards, game, ad] = await Promise.all(['settings', 'progress', 'free', 'daily', 'awards', 'game', 'ad'].map((key) => this.read(key)));
     this.settings = parseSettings(settings);
     this.progress = parseProgress(progress);
     this.free = parseFree(free);
@@ -101,6 +108,8 @@ export class DesyatkaApp {
       if (saved) this.session = Session.restore(saved, this.platform.clock);
       this.damaged = !saved;
     }
+    // Сама реклама после запуска не включается, но заработанная награда возвращается.
+    await this.ads.restore(parsePending(ad));
     this.applyLook();
     this.platform.lifecycle.onHide(() => this.handleHide());
     this.platform.lifecycle.onBack(() => this.handleBack());
@@ -108,12 +117,14 @@ export class DesyatkaApp {
     this.systemCalm.addEventListener('change', () => this.applyLook());
     showSplash(this.text.title, this.settings.theme === 'dark', this.isCalm);
     this.showHome();
+    // Заставка и меню уже на странице: после ближайшего кадра знак запуска уступает им место.
+    window.requestAnimationFrame(() => window.requestAnimationFrame(() => this.platform.lifecycle.ready()));
   }
 
   /** Испорченная запись равна пустой, но о потерянной партии мы скажем. */
   private async read(key: string): Promise<unknown> {
     try {
-      const text = await this.platform.store.get(key);
+      const text = await this.platform.store.get(key).catch(() => this.platform.store.get(key));
       if (!text) return null;
       try {
         return JSON.parse(text);
@@ -122,12 +133,17 @@ export class DesyatkaApp {
       }
     } catch (error) {
       console.warn('Read failed', error);
+      this.writer.protect(key);
       return null;
     }
   }
 
   private get text(): Strings {
     return dictionaries[this.language];
+  }
+
+  private get canon(): CanonStrings {
+    return canonTexts[this.language];
   }
 
   private get language(): 'ru' | 'en' {
@@ -243,8 +259,8 @@ export class DesyatkaApp {
         button(t.journey, () => this.showLevels(), `${doneCount(progress)} / ${LEVEL_COUNT}`, started ? '' : 'primary'),
         button(t.daily, () => this.showDaily(), today in this.daily ? t.dailyDone : formatDay(today, t.locale)),
         button(t.play, () => this.showTiers(), this.free.last === null ? '' : t.tiers[this.free.last]),
-        h('div', { class: 'menu-row' }, button(t.album, () => this.showAlbum(), '', 'quiet'), button(t.medals, () => this.showMedals(), '', 'quiet')),
         h('button', { class: 'button shelf-button', onclick: () => this.showLibrary() }, libraryIcons(this.shelf), t.library),
+        h('div', { class: 'menu-row' }, button(t.album, () => this.showAlbum(), '', 'quiet'), button(t.medals, () => this.showMedals(), '', 'quiet')),
         h('div', { class: 'menu-row' }, button(t.settings, () => this.openSettings(), '', 'quiet'), button(t.help, () => this.openHelp(), '', 'quiet')),
       ),
     );
@@ -420,7 +436,7 @@ export class DesyatkaApp {
   }
 
   private get shelf() {
-    return { catalog: this.platform.catalog, current: GAME_ID, store: 'android', testBuild: TEST_BUILD } as const;
+    return { catalog: this.platform.catalog, current: GAME_ID, store: 'android', testBuild: this.platform.testBuild } as const;
   }
 
   /** Общая полка GRIDMORO, канон R01. Партию не трогает. */
@@ -474,7 +490,7 @@ export class DesyatkaApp {
     const session = this.session!;
     const { mode } = session;
     const next: Mode | null = mode.kind === 'daily' || (mode.kind === 'level' && mode.index + 1 >= LEVEL_COUNT) ? null : { ...mode, index: mode.index + 1 };
-    const screen = new GameScreen(session, this.text, this.settings, this.isCalm, {
+    const screen = new GameScreen(session, this.text, this.canon, this.settings, this.isCalm, {
       back: () => this.leaveGame(),
       pause: () => this.openPause(),
       changed: () => this.gameChanged(),
@@ -483,7 +499,8 @@ export class DesyatkaApp {
       ending: () => this.ending(next !== null),
       ended: () => this.showFoundPicture(),
       again: () => this.startGame(mode),
-      watchAd: (prize) => this.watchAd(prize),
+      watchAd: () => void this.watchAd('continue_game'),
+      offerHint: () => this.openHintOffer(),
     });
     this.counted = session.elapsedMs;
     this.show('game', screen.element);
@@ -559,50 +576,92 @@ export class DesyatkaApp {
     window.setTimeout(() => panel.classList.remove('guarded'), 400);
   }
 
-  /** Пока ролик на экране, партия стоит: ни время, ни ходы не идут. */
-  private async watchAd(prize: Prize): Promise<RewardResult> {
-    const { session, gameScreen } = this;
-    this.countPlay();
-    session?.pause();
-    this.syncMusic();
-    gameScreen?.cover(true);
-    this.saveGame();
-    const result = await askReward(this.rewards, prize);
-    gameScreen?.cover(false);
-    session?.resume();
-    this.syncMusic();
-    return result;
+  // Реклама за награду
+
+  private async savePending(pending: PendingReward | null): Promise<void> {
+    this.writer.write('ad', pending ? JSON.stringify(pending) : '');
+    await this.writer.flush();
   }
 
-  private showTestAd(on: RewardEvents): void {
-    const t = this.text;
-    let left = AD_SECONDS;
-    const count = h('p', { class: 'ad-count', role: 'timer' }, String(left));
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === 'hidden') return;
-      left--;
-      count.textContent = left > 0 ? String(left) : '✓';
-      if (left > 0) return;
-      window.clearInterval(timer);
-      reward.disabled = false;
-    }, 1000);
-    const end = (...events: (keyof RewardEvents)[]) => {
-      window.clearInterval(timer);
-      this.dismissSheet();
-      for (const event of events) on[event]();
-    };
-    const reward = h('button', { class: 'button primary', disabled: true, onclick: () => end('earned', 'closed') }, t.adReward);
+  /** Номер награды записывается вместе с партией, поэтому второй раз она не выдаётся. */
+  private applyReward({ id, party, reward }: PendingReward): boolean {
+    if (this.session?.id !== party || !this.session.redeem(reward, id)) return false;
+    this.saveGame();
+    return true;
+  }
+
+  /** Партия стоит, поле скрыто: время не идёт, пока игрок решает или смотрит ролик. */
+  private hold(): void {
+    this.countPlay();
+    this.session?.pause();
+    this.syncMusic();
+    this.gameScreen?.cover(true);
+    this.saveGame();
+  }
+
+  private openHintOffer(note = ''): void {
+    const { canon } = this;
+    this.hold();
+    const back = () => this.closePause();
     this.openSheet(
-      t.adTitle,
-      () => end('closed'),
-      h('p', { class: 'hint' }, t.adHint),
-      count,
+      canon.noHints,
+      back,
+      h('p', { class: 'hint', role: 'status' }, note || canon.noHintsText),
       h(
         'div',
         { class: 'menu' },
-        reward,
-        h('button', { class: 'button quiet', onclick: () => end('closed') }, t.adSkip),
-        h('button', { class: 'button quiet', onclick: () => end('unavailable') }, t.adNone),
+        h('button', { class: 'button primary', onclick: () => void this.watchAd('extra_hint') }, icon('play'), h('span', {}, canon.hintForAd)),
+        h('button', { class: 'button quiet', onclick: back }, canon.noHint),
+      ),
+    );
+  }
+
+  /** Ролик начинается только отсюда, то есть после нажатия игрока. */
+  private async watchAd(reward: Reward): Promise<void> {
+    const { session, canon } = this;
+    if (!session || this.ads.isBusy || !session.needs(reward)) return;
+    this.hold();
+    const refuse = (note = '') => {
+      if (reward === 'extra_hint') {
+        this.openHintOffer(note);
+        return;
+      }
+      this.closePause();
+      this.gameScreen?.offerChance(note);
+    };
+    let left = false;
+    const leave = () => {
+      left = true;
+      this.ads.cancel();
+      refuse();
+    };
+    this.openSheet(canon.adLoading, leave, h('div', { class: 'menu' }, h('button', { class: 'button quiet', onclick: leave }, canon.adCancel)));
+    const outcome = await this.ads.request(reward, session.id);
+    // Игрок не стал ждать или уже ушёл из партии.
+    if (left || this.session !== session || this.screen !== 'game') return;
+    if (outcome === 'rewarded') {
+      this.closePause();
+      this.gameScreen?.rewarded(reward);
+    } else refuse(outcome === 'cancelled' ? '' : canon.noAd);
+  }
+
+  /** Пробное окно вместо ролика. Есть только в пробной сборке. */
+  private openTestAd(on: (event: AdEvent) => void): void {
+    const { canon } = this;
+    const end = (...events: AdEvent[]) => () => {
+      this.dismissSheet();
+      events.forEach(on);
+    };
+    this.openSheet(
+      canon.adTitle,
+      end('closed'),
+      h('p', { class: 'hint' }, canon.adHint),
+      h(
+        'div',
+        { class: 'menu' },
+        h('button', { class: 'button primary', onclick: end('reward', 'closed') }, canon.adReward),
+        h('button', { class: 'button quiet', onclick: end('closed') }, canon.adSkip),
+        h('button', { class: 'button quiet', onclick: end('failed') }, canon.adNone),
       ),
     );
   }
@@ -737,6 +796,9 @@ export class DesyatkaApp {
         choice('theme', t.theme, THEMES.map((v) => [v, t.themes[v]] as const)),
         choice('language', t.language, [['auto', t.languageAuto], ['ru', 'Русский'], ['en', 'English']]),
       ),
+      this.platform.ads?.privacy
+        ? h('button', { class: 'button quiet privacy', onclick: () => void this.platform.ads?.privacy?.() }, t.adPrivacy)
+        : null,
       h('button', { class: 'button primary', onclick: back }, t.close),
     );
   }
@@ -789,6 +851,7 @@ export class DesyatkaApp {
         line(icon('sheet'), t.helpWrap),
         line(icon('plus'), t.helpAdd),
         line(icon('undo'), t.helpUndo),
+        line(icon('star'), t.helpScore),
         line(icon('bulb'), t.helpHint),
       ),
       h('button', { class: 'button primary', onclick: () => this.dismissSheet() }, t.close),
