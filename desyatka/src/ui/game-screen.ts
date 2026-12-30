@@ -3,7 +3,7 @@ import { addsLeft, columnOf, COLUMNS, emptiedRows, hasPair, leftOn, linkOf, pair
 import type { CanonStrings } from '../canon/texts';
 import { fill, formatTime, modeName, type Strings } from '../i18n';
 import type { Cue } from '../platform/feedback';
-import type { Reward } from '../platform/ads/controller';
+import type { Placement } from '../canon/ads';
 import { Adviser } from '../state/adviser';
 import type { Action, Session } from '../state/session';
 import { hasEffects, type Settings } from '../state/settings';
@@ -255,7 +255,7 @@ export class GameScreen {
   }
 
   /** Награда уже у партии: показать, что она дала. */
-  rewarded(reward: Reward): void {
+  rewarded(reward: Placement): void {
     this.showActions();
     this.render();
     if (reward === 'extra_hint') this.openHint();

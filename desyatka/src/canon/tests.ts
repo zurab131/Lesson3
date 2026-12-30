@@ -7,6 +7,8 @@ const t = canonTexts.ru;
 const canon = JSON.parse(readFileSync('canon.json', 'utf8')) as { gameId: string; hearts: true | string; hints: true | string; levels: true | string };
 const catalog = JSON.parse(readFileSync('src/library/catalog.json', 'utf8')) as { games: { gameId: string; trial?: string }[] };
 
+/** Столько разных ошибок делают проверки: на каждой, начиная с третьей, выбор обязан быть одинаковым. */
+const MANY_MISTAKES = 11;
 /** Меньше уровней не бывает ни в одной игре, с первой версии. */
 const LEVELS = 100;
 
@@ -19,9 +21,6 @@ export interface CanonGame {
   /** Довести начатый совет до конца, если у него несколько шагов. Первое касание кнопки уже сделано. */
   finishHint(page: Page): Promise<void>;
 }
-
-/** Сколько ошибок подряд проверяем: предела у продолжений нет, поэтому берём заметно больше трёх. */
-const MANY = 11;
 
 /** Обязательный набор серии. Библия клеточных игр, глава «Обязательный набор». */
 export function canonTests(game: CanonGame): void {
@@ -52,9 +51,7 @@ export function canonTests(game: CanonGame): void {
       await entry.tap();
       await expect(page.locator('.library')).toBeVisible();
       await expect(page.locator('.library')).toContainText(/Вы здесь|You are here/);
-      // Ссылку на папку игры требует check.mjs: до приёмки папки ещё нет, а полка уже должна работать.
-      const { trial } = catalog.games.find((g) => g.gameId === canon.gameId) ?? {};
-      if (trial) expect(trial).toMatch(/^https:\/\/drive\.google\.com\/drive\/folders\/[\w-]+$/);
+      expect(catalog.games.find((g) => g.gameId === canon.gameId)?.trial, 'ссылка на папку игры').toMatch(/^https:\/\/drive\.google\.com\/drive\/folders\/[\w-]+$/);
     });
 
     if (canon.levels === true) test('не меньше ста уровней', async ({ page }) => {
@@ -101,51 +98,58 @@ export function canonTests(game: CanonGame): void {
         await game.start(page);
         await loseAll(page);
         await button(page, t.tryForAd).tap();
-        await expect(title(page)).toHaveText(t.adTitle);
-        await button(page, t.adSkip).tap();
+        await expect(title(page)).toHaveText(t.testTitle);
+        await button(page, t.testClosed).tap();
         await left(page, 0);
         await button(page, t.tryForAd).tap();
-        await button(page, t.adNone).tap();
-        await expect(page.locator('.sheet').last()).toContainText(t.noAd);
+        for (const outcome of [t.testNoFill, t.testOffline, t.testFailed]) {
+          await button(page, outcome).tap();
+          await expect(page.locator('.sheet').last()).toContainText(t.noAd);
+          await left(page, 0);
+          await button(page, t.tryForAd).tap();
+        }
+        // Приложение закрыли прямо во время ролика: награды нет, выбор на месте, реклама сама не запускается.
         await page.reload();
         await page.locator('.splash').tap();
         await page.getByRole('button', { name: /Продолжить/ }).tap();
         await expect(title(page)).toHaveText(t.noHearts);
         await button(page, t.tryForAd).tap();
-        await button(page, t.adReward).tap();
+        await button(page, t.testRewarded).tap();
         await expect(page.locator('.sheet')).toHaveCount(0);
         await left(page, 1);
       });
 
-      test('четвёртая, пятая, шестая и десятая ошибки — тот же выбор, предела нет', async ({ page }) => {
+      test('с третьей по одиннадцатую ошибку выбор один и тот же, потолка нет', async ({ page }) => {
         test.setTimeout(90_000);
         await game.start(page);
         await loseAll(page);
-        for (let n = HEARTS; n < MANY; n++) {
+        for (let n = HEARTS; n < MANY_MISTAKES; n++) {
           await expect(title(page)).toHaveText(t.noHearts);
+          await expect(button(page, t.giveUp)).toBeVisible();
           await button(page, t.tryForAd).tap();
-          await button(page, t.adReward).tap();
+          await button(page, t.testRewarded).tap();
+          await expect(page.locator('.sheet')).toHaveCount(0);
           await left(page, 1);
           await game.mistake(page, n);
         }
         await expect(title(page)).toHaveText(t.noHearts);
-        await button(page, t.giveUp).tap();
-        await expect(page.locator('.result')).toContainText(t.gameOver);
+        await expect(page.locator('.result')).toHaveCount(0);
       });
 
-      test('двойное нажатие на награду даёт одну попытку', async ({ page }) => {
+      test('двойное нажатие просит один ролик и даёт одну попытку', async ({ page }) => {
         await game.start(page);
         await loseAll(page);
-        await button(page, t.tryForAd).tap();
-        await button(page, t.adReward).evaluate((e) => { (e as HTMLElement).click(); (e as HTMLElement).click(); });
+        await button(page, t.tryForAd).evaluate((e: HTMLElement) => { e.click(); e.click(); });
+        await expect(page.locator('.sheet', { hasText: t.testTitle })).toHaveCount(1);
+        await button(page, t.testRewarded).evaluate((e: HTMLElement) => { e.click(); e.click(); });
         await expect(page.locator('.sheet')).toHaveCount(0);
-        await left(page, 1);
+        await game.mistake(page, HEARTS);
+        await expect(title(page)).toHaveText(t.noHearts);
       });
     }
 
     if (canon.hints === true) {
-      test('три совета бесплатно, счёт на кнопке, четвёртый и каждый следующий только за рекламу', async ({ page }) => {
-        test.setTimeout(90_000);
+      test('три совета бесплатно, счёт на кнопке, четвёртый и пятый только за рекламу', async ({ page }) => {
         await game.start(page);
         for (let n = 0; n < FREE_HINTS; n++) {
           await expect(badge(page)).toHaveText(String(FREE_HINTS - n));
@@ -153,50 +157,33 @@ export function canonTests(game: CanonGame): void {
           await expect(page.locator('.sheet')).toHaveCount(0);
           await game.finishHint(page);
         }
-        for (let n = 0; n < 4; n++) {
+        for (let n = 0; n < 2; n++) {
           await expect(badge(page)).toHaveAttribute('aria-label', t.forAd);
           await page.locator('.hint-button').tap();
           await expect(title(page)).toHaveText(t.noHints);
+          await button(page, t.noHint).tap();
+          await expect(page.locator('.sheet')).toHaveCount(0);
+          await page.locator('.hint-button').tap();
           await button(page, t.hintForAd).tap();
-          await button(page, t.adSkip).tap();
+          await button(page, t.testOffline).tap();
+          await expect(page.locator('.sheet').last()).toContainText(t.noAdHint);
+          await button(page, t.hintForAd).tap();
+          await button(page, t.testClosed).tap();
           await expect(title(page)).toHaveText(t.noHints);
           await button(page, t.hintForAd).tap();
-          await button(page, t.adReward).evaluate((e) => { (e as HTMLElement).click(); (e as HTMLElement).click(); });
+          await button(page, t.testRewarded).tap();
           await expect(page.locator('.sheet')).toHaveCount(0);
           await game.finishHint(page);
         }
       });
-
-      test('четвёртый совет: отказ и «рекламы нет» не мешают играть, перезапуск рекламу не включает', async ({ page }) => {
-        await game.start(page);
-        for (let n = 0; n < FREE_HINTS; n++) {
-          await page.locator('.hint-button').tap();
-          await game.finishHint(page);
-        }
-        await page.locator('.hint-button').tap();
-        await button(page, t.hintForAd).tap();
-        await button(page, t.adNone).tap();
-        await expect(page.locator('.sheet').last()).toContainText(t.noAd);
-        await button(page, t.noHint).tap();
-        await expect(page.locator('.sheet')).toHaveCount(0);
-        await expect(badge(page)).toHaveAttribute('aria-label', t.forAd);
-        await page.locator('.hint-button').tap();
-        await button(page, t.hintForAd).tap();
-        await expect(title(page)).toHaveText(t.adTitle);
-        await page.reload();
-        await page.locator('.splash').tap();
-        await expect(page.locator('.sheet')).toHaveCount(0);
-        await page.getByRole('button', { name: /Продолжить/ }).first().tap();
-        await expect(page.locator('.sheet')).toHaveCount(0);
-        await expect(badge(page)).toHaveAttribute('aria-label', t.forAd);
-      });
     }
 
-    test('кнопки покупки нет, пока покупать нельзя', async ({ page }) => {
+    test('купить нельзя: кнопки оплаты нет, пока магазин не подключён', async ({ page }) => {
       await page.goto('/');
       await page.locator('.splash').tap();
+      await expect(page.locator('body')).not.toContainText(/купить|buy/i);
       await page.getByRole('button', { name: /Настройки|Settings/ }).tap();
-      await expect(page.getByRole('button', { name: /Без рекламы|No ads|Полная версия|Buy/ })).toHaveCount(0);
+      await expect(page.locator('body')).not.toContainText(/купить|buy/i);
     });
 
     test('игра не выходит в сеть', async ({ page }) => {

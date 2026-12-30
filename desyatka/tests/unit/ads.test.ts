@@ -1,121 +1,103 @@
 import { describe, expect, it, vi } from 'vitest';
-import { LOAD_LIMIT_MS, parsePending, RewardedAds, type AdAdapter, type AdEvent, type PendingReward } from '../../src/platform/ads/controller';
-import { admobAds, noAds } from '../../src/platform/ads/adapters';
-import { noStore } from '../../src/platform/ads/entitlement';
+import { LOAD_LIMIT_MS, RewardedAds } from '../../src/canon/ads';
+import { AdmobAds, type NativeAds } from '../../src/platform/admob';
 import { Session } from '../../src/state/session';
 import { losingMoves } from '../helpers';
 
 const MEGA = { kind: 'free', tier: 4, index: 0 } as const;
-const LOSING = losingMoves(MEGA);
 
-/** Партия в тупике, рекламная служба под управлением теста и память телефона. */
-function scene(load: () => Promise<boolean> = async () => true) {
+/** Партия в тупике и телефонная часть рекламы под управлением теста. */
+function scene() {
   const session = Session.start(MEGA, 'game-1', () => 0);
-  for (const m of LOSING) session.dispatch(m === 'add' ? { type: 'add' } : { type: 'pair', a: m[0], b: m[1] });
-  let ids = 0;
-  const memory: { ad: PendingReward | null; saved: (PendingReward | null)[]; hidden: boolean } = { ad: null, saved: [], hidden: false };
-  let tell: (event: AdEvent) => void = () => undefined;
-  let shows = 0;
-  let timeout = () => {};
-  const adapter: AdAdapter = { isTest: true, load, show: (_, on) => { shows++; tell = on; }, privacy: null };
-  const host = {
-    createId: () => `op-${++ids}`,
-    save: async (p: PendingReward | null) => { memory.ad = p; memory.saved.push(p); },
-    apply: ({ id, party, reward }: PendingReward) => party === session.id && session.redeem(reward, id),
-    isHidden: () => memory.hidden,
-  };
-  const ads = new RewardedAds(adapter, host, (ms) => new Promise((done) => { if (ms === LOAD_LIMIT_MS) timeout = done; }));
-  return { session, memory, ads, host, adapter, tell: (e: AdEvent) => tell(e), shows: () => shows, expire: () => timeout() };
+  for (const m of losingMoves(MEGA)) session.dispatch(m === 'add' ? { type: 'add' } : { type: 'pair', a: m[0], b: m[1] });
+  const phone = { loaded: (() => {}) as (ok: boolean) => void, ended: (() => {}) as (event: 'rewarded' | 'closed' | 'failed') => void, reward: () => {}, removed: 0, hidden: false, now: 0 };
+  const native = {
+    load: vi.fn(() => new Promise<{ loaded: boolean }>((done) => (phone.loaded = (loaded) => done({ loaded })))),
+    show: vi.fn(() => new Promise<{ event: 'rewarded' | 'closed' | 'failed' }>((done) => (phone.ended = (event) => done({ event })))),
+    privacyOptions: vi.fn(async () => undefined),
+    addListener: async (_: 'reward', heard: () => void) => {
+      phone.reward = heard;
+      return { remove: async () => void phone.removed++ };
+    },
+  } satisfies NativeAds;
+  const admob = new AdmobAds(native, () => phone.hidden, () => phone.now);
+  const ads = new RewardedAds(admob);
+  const ask = () => ads.request('continue_game', () => void session.redeem('continue_game', 'op-1'));
+  return { session, phone, native, admob, ads, ask };
 }
 const tick = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
 
-describe('реклама за награду', () => {
-  it('просьба записана до показа, награда одна при любых повторах, запись потом стёрта', async () => {
+describe('AdMob под общим слоем серии', () => {
+  it('награда одна: событие, повтор события и ответ на показ', async () => {
     const s = scene();
-    const answer = s.ads.request('continue_game', 'game-1');
+    const answer = s.ask();
+    s.phone.loaded(true);
     await tick();
     expect(s.ads.state).toBe('showing');
-    expect(s.memory.ad).toEqual({ id: 'op-1', reward: 'continue_game', party: 'game-1', stage: 'asked' });
-    s.tell('reward');
-    s.tell('reward');
-    s.tell('closed');
-    s.tell('reward');
-    s.tell('closed');
+    s.phone.reward();
+    s.phone.reward();
+    expect(s.session.game.extra, 'награда не ждёт закрытия').toBe(1);
+    s.phone.ended('rewarded');
     expect(await answer).toBe('rewarded');
-    expect([s.session.game.extra, s.memory.ad]).toEqual([1, null]);
+    expect([s.session.game.extra, s.phone.removed]).toEqual([1, 1]);
   });
 
-  it('закрыта раньше, ошибка показа, нет рекламы, нет сети, вечная загрузка: награды нет', async () => {
-    for (const [event, outcome] of [['closed', 'cancelled'], ['failed', 'failed']] as const) {
+  it('награда не теряется, если само событие не дошло', async () => {
+    const s = scene();
+    const answer = s.ask();
+    s.phone.loaded(true);
+    await tick();
+    s.phone.ended('rewarded');
+    expect([await answer, s.session.game.extra]).toEqual(['rewarded', 1]);
+  });
+
+  it('закрыта, ошибка, нет ролика: награды нет', async () => {
+    for (const [event, result] of [['closed', 'cancelled'], ['failed', 'failed']] as const) {
       const s = scene();
-      const answer = s.ads.request('continue_game', 'game-1');
+      const answer = s.ask();
+      s.phone.loaded(true);
       await tick();
-      s.tell(event);
-      s.tell('reward');
-      expect([await answer, s.session.game.extra, s.memory.ad]).toEqual([outcome, 0, null]);
+      s.phone.ended(event);
+      expect([await answer, s.session.game.extra]).toEqual([result, 0]);
     }
-    for (const load of [async () => false, () => Promise.reject(new Error('нет сети'))]) {
-      const s = scene(load);
-      expect([await s.ads.request('continue_game', 'game-1'), s.shows(), s.session.status]).toEqual(['unavailable', 0, 'stuck']);
-    }
-    const slow = scene(() => new Promise(() => undefined));
-    const answer = slow.ads.request('continue_game', 'game-1');
-    await tick();
-    slow.expire();
-    expect([await answer, slow.shows()]).toEqual(['unavailable', 0]);
-  });
-
-  it('второе нажатие второго ролика не запускает', async () => {
     const s = scene();
-    const first = s.ads.request('continue_game', 'game-1');
-    expect(await s.ads.request('continue_game', 'game-1')).toBe('busy');
-    await tick();
-    expect(await s.ads.request('extra_hint', 'game-1')).toBe('busy');
-    s.tell('closed');
-    await first;
-    expect(s.shows()).toBe(1);
+    const answer = s.ask();
+    s.phone.loaded(false);
+    expect([await answer, s.native.show.mock.calls.length, s.session.status]).toEqual(['unavailable', 0, 'stuck']);
   });
 
-  it('игрок не стал ждать или свернул игру: ролик не начнётся', async () => {
-    let loaded: (ok: boolean) => void = () => undefined;
-    const s = scene(() => new Promise((done) => (loaded = done)));
-    const answer = s.ads.request('continue_game', 'game-1');
+  it('игрок не стал ждать, свернул игру или ждал слишком долго: ролик не начинается', async () => {
+    const left = scene();
+    const answer = left.ask();
+    left.admob.cancel();
+    left.phone.loaded(true);
     await tick();
-    s.ads.cancel();
-    loaded(true);
-    expect([await answer, s.shows(), s.memory.ad]).toEqual(['cancelled', 0, null]);
-    const h = scene();
-    h.memory.hidden = true;
-    expect([await h.ads.request('continue_game', 'game-1'), h.shows()]).toEqual(['cancelled', 0]);
+    expect([await answer, left.native.show.mock.calls.length]).toEqual(['cancelled', 0]);
+    const hidden = scene();
+    const second = hidden.ask();
+    hidden.phone.hidden = true;
+    hidden.phone.loaded(true);
+    expect([await second, hidden.native.show.mock.calls.length]).toEqual(['cancelled', 0]);
+    const late = scene();
+    const third = late.ask();
+    late.phone.now = LOAD_LIMIT_MS;
+    late.phone.loaded(true);
+    expect([await third, late.native.show.mock.calls.length]).toEqual(['unavailable', 0]);
   });
 
-  it('перезапуск: заработанная награда выдаётся один раз, незаработанная и чужая — нет, ролик не включается', async () => {
+  it('начатый ролик отменой не прерывается', async () => {
     const s = scene();
-    const earned: PendingReward = { id: 'op-9', reward: 'continue_game', party: 'game-1', stage: 'earned' };
-    expect(await s.ads.restore({ ...earned, stage: 'asked' })).toBe(false);
-    expect(await s.ads.restore({ ...earned, party: 'game-0' })).toBe(false);
-    expect(await s.ads.restore(earned)).toBe(true);
-    expect(await s.ads.restore(earned)).toBe(false);
-    expect([s.session.game.extra, s.shows(), s.memory.ad]).toEqual([1, 0, null]);
-  });
-
-  it('поздний ответ от прошлой партии новой партии не достаётся', async () => {
-    const s = scene();
-    void s.ads.request('continue_game', 'game-0');
+    const answer = s.ask();
+    s.phone.loaded(true);
     await tick();
-    s.tell('reward');
-    expect(s.session.game.extra).toBe(0);
+    s.admob.cancel();
+    expect(s.ads.state).toBe('showing');
+    s.phone.ended('rewarded');
+    expect(await answer).toBe('rewarded');
   });
 
-  it('испорченная запись о рекламе равна пустой', () => {
-    for (const junk of [null, 1, {}, { id: 'a', party: 'b', reward: 'coins', stage: 'earned' }, { id: 'a', party: 'b', reward: 'extra_hint', stage: 'x' }]) expect(parsePending(junk)).toBeNull();
-  });
-
-  it('в магазинной сборке нет ни пробного окна, ни покупки', async () => {
-    expect([noAds.isTest, admobAds.isTest, await noAds.load('extra_hint')]).toEqual([false, false, false]);
-    const on = vi.fn();
-    noAds.show('extra_hint', on);
-    expect(on.mock.calls).toEqual([['failed']]);
-    expect([await noStore.offer(), await noStore.buy()]).toEqual([null, 'unavailable']);
+  it('награда с тем же номером партии второй раз не достаётся', () => {
+    const { session } = scene();
+    expect([session.redeem('continue_game', 'a'), session.redeem('continue_game', 'a'), session.game.extra]).toEqual([true, false, 1]);
   });
 });

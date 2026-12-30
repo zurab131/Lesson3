@@ -1,4 +1,5 @@
 import { homeScene } from '../art/desk';
+import { chooseAds, noAds, RewardedAds, TEST_OUTCOMES, testAds, type Placement, type TestOutcome } from '../canon/ads';
 import { canonTexts, type CanonStrings } from '../canon/texts';
 import { dictionaries, fill, formatDay, formatTime, modeName, resolveLanguage, type Strings } from '../i18n';
 import { LEVEL_COUNT, PICTURE_SIZE, TIER_COUNT, tierLimit, tierSize, type Mode } from '../levels';
@@ -8,8 +9,7 @@ import { libraryIcons, libraryView } from '../library/view';
 import type { Cue, Feedback } from '../platform/feedback';
 import { TRACKS } from '../platform/music';
 import type { Lifecycle } from '../platform/lifecycle';
-import { offlineAds } from '../platform/ads/adapters';
-import { parsePending, RewardedAds, type AdAdapter, type AdEvent, type PendingReward, type Reward } from '../platform/ads/controller';
+import type { AdmobAds } from '../platform/admob';
 import { QueuedWriter, type KeyValueStore } from '../platform/storage';
 import {
   addPlay,
@@ -47,7 +47,7 @@ export interface AppPlatform {
   lifecycle: Lifecycle;
   clock: Clock;
   /** Откуда берётся реклама. `null` — пробное окно без сети, только для пробной сборки. */
-  ads: AdAdapter | null;
+  admob: AdmobAds | null;
   /** Какие игры стоят на полке «Наши игры». */
   catalog: Catalog;
   /** В сборке для магазина — false: игры с отметкой «Скоро» исчезнут с полки. */
@@ -87,16 +87,12 @@ export class DesyatkaApp {
 
   constructor(private readonly root: HTMLElement, private readonly platform: AppPlatform) {
     this.writer = new QueuedWriter(platform.store);
-    this.ads = new RewardedAds(platform.ads ?? offlineAds((_, on) => this.openTestAd(on)), {
-      createId: platform.createId,
-      save: (pending) => this.savePending(pending),
-      apply: (pending) => this.applyReward(pending),
-      isHidden: () => document.visibilityState === 'hidden',
-    });
+    const { admob, testBuild } = platform;
+    this.ads = new RewardedAds(chooseAds(testBuild && !admob, testAds((_, answer) => this.openTestAd(answer)), admob ?? noAds));
   }
 
   async start(): Promise<void> {
-    const [settings, progress, free, daily, awards, game, ad] = await Promise.all(['settings', 'progress', 'free', 'daily', 'awards', 'game', 'ad'].map((key) => this.read(key)));
+    const [settings, progress, free, daily, awards, game] = await Promise.all(['settings', 'progress', 'free', 'daily', 'awards', 'game'].map((key) => this.read(key)));
     this.settings = parseSettings(settings);
     this.progress = parseProgress(progress);
     this.free = parseFree(free);
@@ -108,8 +104,6 @@ export class DesyatkaApp {
       if (saved) this.session = Session.restore(saved, this.platform.clock);
       this.damaged = !saved;
     }
-    // Сама реклама после запуска не включается, но заработанная награда возвращается.
-    await this.ads.restore(parsePending(ad));
     this.applyLook();
     this.platform.lifecycle.onHide(() => this.handleHide());
     this.platform.lifecycle.onBack(() => this.handleBack());
@@ -578,18 +572,6 @@ export class DesyatkaApp {
 
   // Реклама за награду
 
-  private async savePending(pending: PendingReward | null): Promise<void> {
-    this.writer.write('ad', pending ? JSON.stringify(pending) : '');
-    await this.writer.flush();
-  }
-
-  /** Номер награды записывается вместе с партией, поэтому второй раз она не выдаётся. */
-  private applyReward({ id, party, reward }: PendingReward): boolean {
-    if (this.session?.id !== party || !this.session.redeem(reward, id)) return false;
-    this.saveGame();
-    return true;
-  }
-
   /** Партия стоит, поле скрыто: время не идёт, пока игрок решает или смотрит ролик. */
   private hold(): void {
     this.countPlay();
@@ -616,53 +598,43 @@ export class DesyatkaApp {
     );
   }
 
-  /** Ролик начинается только отсюда, то есть после нажатия игрока. */
-  private async watchAd(reward: Reward): Promise<void> {
-    const { session, canon } = this;
-    if (!session || this.ads.isBusy || !session.needs(reward)) return;
+  /** Ролик начинается только отсюда, то есть после нажатия игрока. Награда записана сразу по подтверждению. */
+  private async watchAd(reward: Placement): Promise<void> {
+    const { session, canon, text: t } = this;
+    const { admob } = this.platform;
+    if (!session || !session.needs(reward)) return;
+    const id = this.platform.createId();
+    // hold() сохраняет партию до показа: если игру закроют, награды нет, но поле цело.
     this.hold();
-    const refuse = (note = '') => {
-      if (reward === 'extra_hint') {
-        this.openHintOffer(note);
-        return;
-      }
-      this.closePause();
-      this.gameScreen?.offerChance(note);
-    };
-    let left = false;
-    const leave = () => {
-      left = true;
-      this.ads.cancel();
-      refuse();
-    };
-    this.openSheet(canon.adLoading, leave, h('div', { class: 'menu' }, h('button', { class: 'button quiet', onclick: leave }, canon.adCancel)));
-    const outcome = await this.ads.request(reward, session.id);
-    // Игрок не стал ждать или уже ушёл из партии.
-    if (left || this.session !== session || this.screen !== 'game') return;
-    if (outcome === 'rewarded') {
-      this.closePause();
-      this.gameScreen?.rewarded(reward);
-    } else refuse(outcome === 'cancelled' ? '' : canon.noAd);
+    const cancel = () => admob?.cancel();
+    if (admob) this.openSheet(t.adLoading, cancel, h('div', { class: 'menu' }, h('button', { class: 'button quiet', onclick: cancel }, t.adCancel)));
+    const result = await this.ads.request(reward, () => {
+      if (this.session === session && session.redeem(reward, id)) this.saveGame();
+    });
+    if (result === 'busy' || this.session !== session || this.screen !== 'game') return;
+    const noAd = result === 'unavailable' || result === 'failed';
+    if (result !== 'rewarded' && reward === 'extra_hint') {
+      this.openHintOffer(noAd ? canon.noAdHint : '');
+      return;
+    }
+    this.closePause();
+    if (result === 'rewarded') this.gameScreen?.rewarded(reward);
+    else this.gameScreen?.offerChance(noAd ? canon.noAd : '');
   }
 
-  /** Пробное окно вместо ролика. Есть только в пробной сборке. */
-  private openTestAd(on: (event: AdEvent) => void): void {
+  /** Пробное окно вместо ролика, есть только в пробной сборке. Каждая кнопка — один из исходов настоящей рекламы. */
+  private openTestAd(answer: (outcome: TestOutcome) => void): void {
     const { canon } = this;
-    const end = (...events: AdEvent[]) => () => {
+    const labels = { rewarded: canon.testRewarded, closed: canon.testClosed, noFill: canon.testNoFill, offline: canon.testOffline, failed: canon.testFailed };
+    const end = (outcome: TestOutcome) => () => {
       this.dismissSheet();
-      events.forEach(on);
+      answer(outcome);
     };
     this.openSheet(
-      canon.adTitle,
+      canon.testTitle,
       end('closed'),
-      h('p', { class: 'hint' }, canon.adHint),
-      h(
-        'div',
-        { class: 'menu' },
-        h('button', { class: 'button primary', onclick: end('reward', 'closed') }, canon.adReward),
-        h('button', { class: 'button quiet', onclick: end('closed') }, canon.adSkip),
-        h('button', { class: 'button quiet', onclick: end('failed') }, canon.adNone),
-      ),
+      h('p', { class: 'hint' }, canon.testText),
+      h('div', { class: 'menu' }, ...TEST_OUTCOMES.map((outcome, i) => h('button', { class: `button ${i ? 'quiet' : 'primary'}`, onclick: end(outcome) }, labels[outcome]))),
     );
   }
 
@@ -796,8 +768,8 @@ export class DesyatkaApp {
         choice('theme', t.theme, THEMES.map((v) => [v, t.themes[v]] as const)),
         choice('language', t.language, [['auto', t.languageAuto], ['ru', 'Русский'], ['en', 'English']]),
       ),
-      this.platform.ads?.privacy
-        ? h('button', { class: 'button quiet privacy', onclick: () => void this.platform.ads?.privacy?.() }, t.adPrivacy)
+      this.platform.admob
+        ? h('button', { class: 'button quiet privacy', onclick: () => this.platform.admob?.privacy() }, t.adPrivacy)
         : null,
       h('button', { class: 'button primary', onclick: back }, t.close),
     );

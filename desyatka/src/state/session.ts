@@ -1,7 +1,7 @@
 import { add, backTo, grant, pair, statusOf, undo, type Game } from '../engine/game';
 import { modeGame, type Mode } from '../levels';
 import { FREE_HINTS, hintsLeft } from '../canon/rules';
-import type { Reward } from '../platform/ads/controller';
+import type { Placement } from '../canon/ads';
 import type { SavedGame } from './save';
 
 export type Action = { type: 'pair'; a: number; b: number } | { type: 'undo' | 'add' } | { type: 'back'; keep: number };
@@ -135,12 +135,12 @@ export class Session {
   }
 
   /** Есть ли о чём просить: добавление нужно только в тупике, совет — когда бесплатные кончились. */
-  needs(reward: Reward): boolean {
+  needs(reward: Placement): boolean {
     return reward === 'continue_game' ? this.status === 'stuck' : this.status === 'playing' && this.hintsLeft <= 0;
   }
 
   /** Выдаёт ровно одно добавление или один совет. Награда с тем же номером второй раз ничего не даёт. */
-  redeem(reward: Reward, id: string): boolean {
+  redeem(reward: Placement, id: string): boolean {
     if (this.grants.includes(id) || !this.needs(reward)) return false;
     this.grants = [...this.grants, id];
     if (reward === 'extra_hint') this.hintExtra++;

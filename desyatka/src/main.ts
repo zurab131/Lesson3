@@ -3,7 +3,7 @@ import { Capacitor, SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { appId } from '../capacitor.config.json';
 import type { Catalog } from './library/catalog';
 import games from './library/catalog.json';
-import { admobAds, noAds } from './platform/ads/adapters';
+import { AdmobAds } from './platform/admob';
 import { DeviceFeedback } from './platform/feedback';
 import { deviceLifecycle, Frame } from './platform/lifecycle';
 import { deviceStore } from './platform/storage';
@@ -36,8 +36,8 @@ void new DesyatkaApp(document.getElementById('app')!, {
   store: deviceStore,
   feedback: new DeviceFeedback(),
   lifecycle: deviceLifecycle,
-  // Настоящая реклама только в отдельной сборке, пробное окно только в пробной. В магазинной без рекламы её просто нет.
-  ads: import.meta.env.MODE === 'admob' ? admobAds : TEST_BUILD ? null : noAds,
+  // Настоящая реклама только в отдельной сборке. Без неё в пробной сборке есть пробное окно, а в магазинной рекламы просто нет.
+  admob: import.meta.env.MODE === 'admob' ? new AdmobAds() : null,
   testBuild: TEST_BUILD,
   catalog: games as Catalog,
   clock: () => performance.now(),

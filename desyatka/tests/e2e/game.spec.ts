@@ -1,3 +1,4 @@
+import { systemFont } from './system-font';
 import { expect, test, type CDPSession, type Page } from '@playwright/test';
 import { pairsOf, replay, type Move } from '../../src/engine/game';
 import { freeGame, LEVEL_COUNT, levelGame, TIER_COUNT } from '../../src/levels';
@@ -93,8 +94,8 @@ async function toDeadEnd(page: Page) {
   await expect(page.locator('.stuck')).toBeVisible();
   await page.waitForTimeout(450);
 }
-const ad = (page: Page) => page.getByRole('dialog', { name: 'Здесь будет реклама' });
-const watchAd = (page: Page) => button(page, 'Готово').tap();
+const ad = (page: Page) => page.getByRole('dialog', { name: 'Тестовая реклама' });
+const watchAd = (page: Page) => button(page, 'Досмотрено, награда').tap();
 const hide = (page: Page, state: 'hidden' | 'visible') =>
   page.evaluate((s) => {
     Object.defineProperty(document, 'visibilityState', { value: s, configurable: true });
@@ -298,9 +299,12 @@ test('добавление за рекламу: закрытый ролик и �
     await expect(page.locator('.stuck')).toContainText('Пар нет');
     await page.waitForTimeout(450);
   }
-  await button(page, 'Посмотреть рекламу и продолжить').tap();
-  await button(page, 'Проверка: рекламы нет').tap();
-  await expect(page.locator('.stuck')).toContainText('Реклама сейчас недоступна');
+  for (const outcome of ['Рекламы нет', 'Нет интернета', 'Ошибка ролика']) {
+    await button(page, 'Посмотреть рекламу и продолжить').tap();
+    await button(page, outcome).tap();
+    await expect(page.locator('.stuck')).toContainText('Реклама сейчас недоступна');
+    await page.waitForTimeout(450);
+  }
   expect(await saved(page, 'game')).toMatchObject({ extra: 0 });
   await page.waitForTimeout(450);
   await button(page, 'Посмотреть рекламу и продолжить').evaluate((e: HTMLElement) => { e.click(); e.click(); });
@@ -312,29 +316,28 @@ test('добавление за рекламу: закрытый ролик и �
   expect(await saved(page, 'game')).toMatchObject({ extra: 1 });
 });
 
-test('перезапуск посреди ролика партию не портит, рекламу не включает; заработанное не теряется', async ({ page }) => {
+test('перезапуск посреди ролика партию не портит, рекламу не включает; награда записана сразу', async ({ page }) => {
   await toDeadEnd(page);
   const before = await look(page);
   await button(page, 'Посмотреть рекламу и продолжить').tap();
   await hide(page, 'hidden');
   await expect(ad(page), 'уход в фон ролик не меняет').toBeVisible();
-  const asked = await saved(page, 'ad');
-  expect(asked).toMatchObject({ reward: 'continue_game', stage: 'asked' });
   await page.reload();
   await expect(page.locator('.sheet')).toHaveCount(0);
   await page.locator('.menu .primary').tap();
   await expect(page.locator('.stuck')).toBeVisible();
   expect(await look(page)).toEqual(before);
   expect(await saved(page, 'game')).toMatchObject({ extra: 0 });
-  // Телефон закрыл игру сразу после подтверждения награды: она выдаётся при запуске, и только один раз.
-  for (let i = 0; i < 2; i++) {
-    await put(page, { ad: { ...asked, stage: 'earned' } });
-    await page.reload();
-    await page.locator('.menu .primary').tap();
-    await expect(tool(page, 'add')).toHaveAttribute('aria-label', 'Добавить, осталось 1');
-    expect(await saved(page, 'game')).toMatchObject({ extra: 1, grants: [asked.id] });
-    expect(await saved(page, 'ad')).toBeNull();
-  }
+  await page.waitForTimeout(450);
+  await button(page, 'Посмотреть рекламу и продолжить').tap();
+  // Телефон закрыл игру сразу после подтверждения награды.
+  await watchAd(page);
+  const { extra, grants } = await saved(page, 'game');
+  expect([extra, grants.length]).toEqual([1, 1]);
+  await page.reload();
+  await page.locator('.menu .primary').tap();
+  await expect(page.locator('.stuck')).toHaveCount(0);
+  expect(await saved(page, 'game')).toMatchObject({ extra: 1, grants });
 });
 
 test('пока игрок решает про рекламу, время стоит и поле скрыто', async ({ page }) => {
@@ -367,7 +370,7 @@ test('магазинная сборка: пробного окна и покуп
   await button(page, 'Посмотреть рекламу и продолжить').tap();
   await expect(page.locator('.stuck')).toContainText('Реклама сейчас недоступна');
   await expect(page.locator('.sheet')).toHaveCount(0);
-  await expect(page.getByText(/пробное|купить/i)).toHaveCount(0);
+  await expect(page.getByText(/тестовая|купить/i)).toHaveCount(0);
   await page.waitForTimeout(450);
   await button(page, 'Вернуться назад').tap();
   await expect(page.locator('.tools')).toBeVisible();
@@ -935,9 +938,7 @@ async function fits(page: Page, scrolls: boolean) {
 /** Крупный системный шрифт: Android увеличивает весь текст, и заданный в пикселях тоже. */
 async function largeText(page: Page, zoom: number) {
   if (zoom === 1) return;
-  await page.addInitScript((z) => {
-    addEventListener('DOMContentLoaded', () => (document.documentElement.style.fontSize = `${16 * z}px`));
-  }, zoom);
+  await systemFont(page, zoom);
 }
 
 for (const width of [320, 360, 393, 412, 600]) {
