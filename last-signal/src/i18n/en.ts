@@ -104,7 +104,7 @@ export const en: Strings = {
   hours: 'h',
 
   noStats: 'Your free play games will appear here. Open “Play” on the home screen.',
-  statsHint: 'A board you leave for a new one counts as played, not won.',
+  statsHint: 'A board you lose or leave for a new one counts as played, not won.',
   played: 'Games',
   wins: 'Wins',
   percent: 'Win rate',
@@ -132,7 +132,8 @@ export const en: Strings = {
     'Lines must pass through every cell of the board. Then the signal gets through.',
     'Move your finger back and the line gets shorter. “Undo” takes back as many moves as you like.',
     'You can also tap: first a station, then a cell next to it or further along a straight line.',
-    'You cannot lose, and mistakes cost nothing. A star is for a level solved without hints.',
+    'If a line takes a wrong turn, you lose one of three hearts and can take the move back. With no hearts left, an ad takes it back. Repeating the same mistake costs nothing.',
+    'A star is for a level solved without hints and without ads.',
     'Every board has one solution and never needs a guess. “Hint” shows where to look, explains why and offers the move. Three per board are free.',
   ],
 
@@ -223,4 +224,10 @@ export const en: Strings = {
   adLoading: 'Loading the ad',
   adCancel: 'Do not wait',
   withHint: 'with a hint',
+  wrongMove: 'The line took a wrong turn: one heart less. Take the move back?',
+  wrongAgain: 'You have tried this way already, no heart lost. Take the move back?',
+  keep: 'Keep it',
+  takeBack: 'Take back',
+  wrongBack: 'Only the wrong move will be undone.',
+  withAd: 'with an extra try',
 };

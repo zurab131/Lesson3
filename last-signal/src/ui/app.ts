@@ -7,8 +7,8 @@ import { pictureArt } from '../art/pictures';
 import { drawChapter, drawWorld, SceneView } from '../art/scenes';
 import { chooseAds, RewardedAds, TEST_OUTCOMES, testAds, type TestOutcome } from '../canon/ads';
 import type { Entitlement } from '../canon/entitlement';
+import { HEARTS } from '../canon/rules';
 import { canonTexts, type CanonStrings } from '../canon/texts';
-import { solve } from '../engine/count';
 import { applyHint, findHint, type Hint } from '../engine/hint';
 import { isJoined, owners, sameLines, tapLine, type Lines } from '../engine/lines';
 import { dictionaries, formatDay, formatTime, resolveLanguage, type Strings } from '../i18n';
@@ -155,7 +155,8 @@ export class SignalApp {
       if (saved) {
         this.session = Session.restore(saved, this.platform.clock);
         // Процесс мог закрыться между сохранением партии и статистики.
-        if (this.session.isFinished) this.recordFinished(this.session);
+        if (this.session.isWon) this.recordFinished(this.session);
+        else if (this.session.isLost) this.recordLost(this.session);
       } else this.writer.write(KEYS.game, '');
     }
     this.showHome();
@@ -235,6 +236,17 @@ export class SignalApp {
     });
     outcome.medals = this.settleAwards();
     return outcome;
+  }
+
+  /** Проигрыш: прерывает победы подряд, путешествие и медали не трогает. */
+  private recordLost({ mode, id }: Session): void {
+    const result = { won: false, elapsedMs: 0, clean: false };
+    if (mode.kind === 'free') {
+      this.stats = recordResult(this.stats, { ...result, gameId: id, difficulty: mode.difficulty });
+      this.writer.write(KEYS.stats, JSON.stringify(this.stats));
+    }
+    this.awards = recordOutcome(this.awards, { ...result, resultId: `${id}/lost`, board: null, day: localDay(this.platform.now()) });
+    this.saveGame();
   }
 
   /** Поле свободной игры оставлено ради другого: оно сыграно, но не решено. */
@@ -348,7 +360,7 @@ export class SignalApp {
         h(
           'div',
           { class: 'menu' },
-          h('button', { class: 'button primary', onclick: () => void this.watchAd() }, icon('film'), h('span', {}, canon.hintForAd)),
+          h('button', { class: 'button primary', onclick: () => void this.watchAd('extra_hint') }, icon('film'), h('span', {}, canon.hintForAd)),
           h('button', { class: 'button', onclick: () => this.continueGame() }, canon.noHint),
         ),
       ],
@@ -356,29 +368,80 @@ export class SignalApp {
     );
   }
 
+  /** Третья и следующие ошибки: вернуть ход за рекламу или закончить. Выбор переживает перезапуск. */
+  private openHeartsOffer(note = ''): void {
+    const { session, canon, text: t } = this;
+    if (!session?.isStuck) return;
+    if (this.platform.shop.adFree) {
+      session.grantTry(this.platform.createId());
+      this.afterReturn();
+      return;
+    }
+    this.saveGame();
+    this.openSheet(
+      canon.noHearts,
+      [
+        h('p', { class: 'hint', role: 'status' }, note || `${canon.noHeartsText} ${t.wrongBack}`),
+        h(
+          'div',
+          { class: 'menu' },
+          h('button', { class: 'button primary', onclick: () => void this.watchAd('continue_game') }, icon('film'), h('span', {}, canon.tryForAd)),
+          h('button', { class: 'button', onclick: () => this.giveUp() }, canon.giveUp),
+        ),
+      ],
+      () => this.leaveGame(),
+    );
+  }
+
+  private giveUp(): void {
+    const { session } = this;
+    if (!session?.giveUp()) return;
+    this.recordLost(session);
+    this.closeAllSheets();
+    this.closeHint();
+    this.renderGame();
+    this.showResult(NOTHING_NEW);
+    this.syncMusic();
+  }
+
+  /** Неверный ход убран, игра идёт дальше. */
+  private afterReturn(): void {
+    this.cursor = null;
+    this.saveGame();
+    this.closeHint();
+    this.renderGame();
+    this.scene?.shine(this.light, 0.7);
+  }
+
   /** Ролик начинается только отсюда, то есть после нажатия игрока. Награда записана сразу по подтверждению. */
-  private async watchAd(): Promise<void> {
+  private async watchAd(placement: 'extra_hint' | 'continue_game'): Promise<void> {
     const { session, canon, text: t } = this;
     const { admob } = this.platform;
     if (!session || this.waitingAd) return;
     this.waitingAd = true;
-    // Партия уже сохранена окном «Советы закончились»: если игру закроют, награды нет, но поле цело.
+    // Партия уже сохранена окном с предложением: если игру закроют, награды нет, но поле цело.
     const id = this.platform.createId();
     this.closeAllSheets();
     if (admob) {
       const cancel = () => admob.cancel();
       this.openSheet(t.adLoading, [h('div', { class: 'menu' }, h('button', { class: 'button', onclick: cancel }, t.adCancel))], cancel);
     }
-    const result = await this.ads.request('extra_hint', () => {
-      if (this.session === session && session.grantHint(id)) this.saveGame();
+    const result = await this.ads.request(placement, () => {
+      if (this.session === session && (placement === 'extra_hint' ? session.grantHint(id) : session.grantTry(id))) this.saveGame();
     });
     this.waitingAd = false;
     if (this.session !== session || this.screen !== 'game') return;
     this.closeAllSheets();
-    if (result === 'rewarded') {
+    const failed = result === 'unavailable' || result === 'failed';
+    if (placement === 'continue_game') {
+      if (result === 'rewarded') {
+        this.continueGame();
+        this.afterReturn();
+      } else this.openHeartsOffer(failed ? canon.noAd : '');
+    } else if (result === 'rewarded') {
       this.continueGame();
       this.openHint();
-    } else this.openHintOffer(result === 'unavailable' || result === 'failed' ? canon.noAdHint : '');
+    } else this.openHintOffer(failed ? canon.noAdHint : '');
   }
 
   /** Окно для проверяющего вместо ролика, есть только в пробной сборке. Каждая кнопка — один из исходов настоящей рекламы. */
@@ -478,6 +541,7 @@ export class SignalApp {
     if (this.screen !== 'game') this.showGame();
     this.session?.resume();
     this.renderPaused();
+    this.openHeartsOffer();
   }
 
   // ---------- Экраны ----------
@@ -785,7 +849,7 @@ export class SignalApp {
     const t = this.text;
     this.leaveBoard();
     this.screen = 'game';
-    this.solution = solve(session.puzzle);
+    this.solution = session.solution;
     const { theme, signs } = this.settings;
     const still = this.reducedMotion;
     this.board = new BoardView(session.puzzle, t, { theme, signs, still }, {
@@ -817,7 +881,7 @@ export class SignalApp {
           ),
           h('button', { class: 'icon-button', 'aria-label': t.pause, onclick: () => this.openPause() }, icon('pause')),
         ),
-        h('p', { class: 'caption' }, this.modeName(session.mode)),
+        h('p', { class: 'caption' }, h('span', {}, this.modeName(session.mode)), h('span', { class: 'hearts', role: 'img' })),
         h('div', { class: 'stage' }, this.scene ? h('div', { class: 'strip' }, this.scene.canvas) : null, this.board.element),
         h('footer', { class: 'dock' }, this.controls()),
       ),
@@ -837,7 +901,7 @@ export class SignalApp {
   /** Свет сцены: каждая связь добавляет, победа зажигает всё. */
   private get light(): number {
     const session = this.session!;
-    return session.isFinished ? 1 : (session.joined / session.puzzle.pairs.length) * 0.75;
+    return session.isWon ? 1 : (session.joined / session.puzzle.pairs.length) * 0.75;
   }
 
   private commit(lines: Lines, pair: number, head: number | null): void {
@@ -860,8 +924,19 @@ export class SignalApp {
       this.platform.feedback.play(outcome.medals.length > 0 ? 'medal' : 'win', this.settings);
       this.board!.pulseAll();
       this.finish(outcome);
+    } else if (session.slip) {
+      this.platform.feedback.play('mistake', this.settings);
+      if (session.isStuck) this.openHeartsOffer();
+      else this.offerReturn(session.slip);
     } else if (session.isGapped) this.platform.feedback.play('gap', this.settings);
     this.syncMusic();
+  }
+
+  /** Первая и вторая ошибки: ход можно вернуть сразу и бесплатно, а можно оставить и играть дальше. */
+  private offerReturn({ cell, fresh }: { cell: number; fresh: boolean }): void {
+    const { text: t } = this;
+    this.board!.mark({ look: [cell] });
+    this.showHint(fresh ? t.wrongMove : t.wrongAgain, [[t.takeBack, () => this.undo()]], t.keep);
   }
 
   private tap(cell: number): void {
@@ -881,7 +956,7 @@ export class SignalApp {
     const joined = isJoined(puzzle, lines, pair) && !isJoined(puzzle, session.lines, pair);
     this.commit(lines, pair, cursor);
     if (joined) board.pulse(pair);
-    if (!session.isFinished) this.platform.feedback.play(joined ? 'join' : 'step', this.settings, joined ? pair % 5 : 4);
+    if (!session.isFinished && !session.slip) this.platform.feedback.play(joined ? 'join' : 'step', this.settings, joined ? pair % 5 : 4);
   }
 
   private undo(): void {
@@ -911,6 +986,10 @@ export class SignalApp {
     board.render(session.lines, this.cursor, session.isGapped);
     this.root.querySelector('#links')!.textContent = `${session.joined}/${pairs.length}`;
     this.renderTime();
+    const hearts = this.root.querySelector<HTMLElement>('.hearts')!;
+    clear(hearts);
+    for (let i = 0; i < HEARTS; i++) hearts.append(h('i', { class: i < session.hearts ? 'heart' : 'heart spent' }, icon('heart')));
+    hearts.setAttribute('aria-label', `${this.canon.hearts}: ${session.hearts} ${this.canon.of} ${HEARTS}`);
     const status = this.root.querySelector<HTMLElement>('.status');
     if (!status) return;
     const text = session.isGapped ? t.gap : `${session.filled} ${t.of} ${size * size}`;
@@ -1024,7 +1103,7 @@ export class SignalApp {
     if (!session.isFinished) this.platform.feedback.play(joined ? 'join' : hint.kind === 'wrong' ? 'cut' : 'step', this.settings);
   }
 
-  private showHint(message: string, actions: [string, () => void][]): void {
+  private showHint(message: string, actions: [string, () => void][], close = this.text.close): void {
     const dock = this.root.querySelector('.dock')!;
     clear(dock);
     dock.append(
@@ -1035,7 +1114,7 @@ export class SignalApp {
         h(
           'div',
           { class: 'menu-row' },
-          h('button', { class: 'button', onclick: () => { this.closeHint(); this.renderGame(); } }, this.text.close),
+          h('button', { class: 'button', onclick: () => { this.closeHint(); this.renderGame(); } }, close),
           ...actions.map(([label, action]) => h('button', { class: 'button primary', onclick: action }, label)),
         ),
       ),
@@ -1084,7 +1163,11 @@ export class SignalApp {
     let title = t.won;
     let next = () => this.startMode(this.freeMode((mode as { difficulty: Difficulty }).difficulty));
     let label = t.newGame;
-    if (mode.kind === 'daily') {
+    if (session.isLost) {
+      title = this.canon.gameOver;
+      next = () => this.restart();
+      label = this.canon.again;
+    } else if (mode.kind === 'daily') {
       title = t.dailyWon;
       next = () => this.showDaily();
       label = t.next;
@@ -1101,10 +1184,12 @@ export class SignalApp {
       const revive = chapter !== null && chapter < 7 ? () => this.showRevival(chapter, onward) : onward;
       next = picture !== null ? () => this.showPicture(picture, revive, chapter !== null) : revive;
     }
-    const badge = record
+    const badge = session.isLost
+      ? null
+      : record
       ? h('strong', { class: 'badge timer' }, t.record)
       : !session.isClean
-        ? h('span', { class: 'badge' }, t.withHint)
+        ? h('span', { class: 'badge' }, session.hints > 0 ? t.withHint : t.withAd)
         : best === undefined || best === null || best >= Math.round(session.elapsedMs)
           ? null
           : h('span', { class: 'timer' }, ` · ${t.best} ${formatTime(best)}`);
@@ -1122,11 +1207,11 @@ export class SignalApp {
           h(
             'div',
             {},
-            h('h2', {}, title, mode.kind === 'level' && session.isClean ? icon('star') : null),
+            h('h2', {}, title, mode.kind === 'level' && session.isClean && !session.isLost ? icon('star') : null),
             h('p', {}, h('span', { class: 'timer' }, `${t.time} ${formatTime(session.elapsedMs)}`), badge),
           ),
         ),
-        this.medalStrip(medals),
+        session.isLost ? null : this.medalStrip(medals),
         h(
           'div',
           { class: 'menu-row' },
@@ -1224,8 +1309,8 @@ export class SignalApp {
     const { session, text: t } = this;
     if (!session || session.isFinished || this.finale) return;
     this.board?.finish();
-    // Последняя линия могла решить поле.
-    if (session.isFinished) return;
+    // Последняя линия могла решить поле или забрать последнее сердечко.
+    if (session.isFinished || session.isStuck) return;
     session.pause();
     this.saveGame();
     this.renderPaused();

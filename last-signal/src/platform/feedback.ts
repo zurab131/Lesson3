@@ -2,8 +2,8 @@ import { Capacitor } from '@capacitor/core';
 import { Haptics, ImpactStyle, NotificationType } from '@capacitor/haptics';
 import { Music, type Track } from './music';
 
-/** step — клетка, join — связь, cut — линия стёрта, gap — связь есть, но поле не заполнено. */
-export type Cue = 'step' | 'join' | 'cut' | 'gap' | 'win' | 'medal' | 'revive';
+/** step — клетка, join — связь, cut — линия стёрта, mistake — неверный ход, gap — связь есть, но поле не заполнено. */
+export type Cue = 'step' | 'join' | 'cut' | 'mistake' | 'gap' | 'win' | 'medal' | 'revive';
 
 export interface Feedback {
   play(cue: Cue, options: { sound: boolean; vibration: boolean }, pitch?: number): void;
@@ -31,6 +31,7 @@ const NOTES: Record<Cue, Note[]> = {
     { at: 0.09, from: 1174, length: 0.22, gain: 0.02, wave: 'sine' },
   ],
   cut: [{ at: 0, from: 330, to: 247, length: 0.12, gain: 0.06, wave: 'triangle' }],
+  mistake: [{ at: 0, from: 262, to: 196, length: 0.24, gain: 0.09, wave: 'sine' }],
   gap: [
     { at: 0.25, from: 440, length: 0.16, gain: 0.06, wave: 'triangle' },
     { at: 0.45, from: 440, length: 0.24, gain: 0.05, wave: 'triangle' },

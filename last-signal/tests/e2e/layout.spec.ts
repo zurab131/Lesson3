@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { letters } from './system-letters';
-import { answer, centers, home, seed, touch } from './helpers';
+import { answer, centers, home, seed, touch, wrongSteps } from './helpers';
 
 const SIZES = [[320, 568], [360, 640], [393, 780], [412, 860], [600, 960], [780, 360]] as const;
 
@@ -36,7 +36,7 @@ const faults = (page: Page) => page.evaluate(() => {
 for (const theme of ['dark', 'light', 'soft', 'contrast'] as const) {
   for (const language of ['ru', 'en'] as const) {
     test(`всё помещается: ${theme}, ${language}`, async ({ page }) => {
-      test.setTimeout(180_000);
+      test.setTimeout(240_000);
       await seed(page, { done: 92, settings: { theme, language, reduceMotion: true } });
       await home(page, '?today=2026-12-29');
       const back = () => page.locator('.bar .icon-button').first().click();
@@ -79,6 +79,19 @@ for (const theme of ['dark', 'light', 'soft', 'contrast'] as const) {
       await page.locator('.bar .icon-button').last().click(); await check('pause');
       await page.locator('.sheet .primary').click();
       const finger = await touch(page);
+      const slip = async (n: number) => {
+        const cells = await centers(page);
+        await finger.drag(wrongSteps(92)[n]!.map((cell) => cells[cell]!));
+      };
+      const primary = (where: string) => page.locator(`${where} .primary`).last();
+      await slip(0); await check('wrong'); await primary('.advice').click();
+      await slip(0); await check('wrong-again'); await primary('.advice').click();
+      await slip(1); await primary('.advice').click();
+      await slip(2); await check('no-hearts');
+      await page.locator('.sheet .button').last().click();
+      await expect(page.locator('.guarded')).toHaveCount(0);
+      await check('lost'); await primary('.result').click();
+      await page.locator('.hint-button').click(); await primary('.advice').click(); await primary('.advice').click();
       const c = await centers(page);
       for (const path of answer(92)) await finger.drag(path.map((cell) => c[cell]!));
       await expect(page.locator('.result')).toBeVisible();

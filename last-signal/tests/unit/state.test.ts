@@ -2,7 +2,9 @@ import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { heartsLeft, HEARTS, isPossible, mustChoose } from '../../src/canon/rules';
 import { solve } from '../../src/engine/count';
+import { findSlip } from '../../src/engine/hint';
 import { emptyLines, isJoined, isValid, tapLine, type Lines } from '../../src/engine/lines';
+import { neighbours } from '../../src/engine/puzzle';
 import { dictionaries } from '../../src/i18n';
 import { CHAPTER_STARTS, freePuzzle, LEVEL_COUNT, levelPuzzle, PICTURE_COUNT, type Mode } from '../../src/levels';
 import { isUnlocked, nextLevel, parseProgress, recordLevel, type Progress } from '../../src/state/progress';
@@ -66,6 +68,83 @@ describe('партия', () => {
     expect(parseGame(serializeGame(session.snapshot()))).toMatchObject({ hints: 10, bonus: 7 });
   });
 
+  /** Неверные шаги от станций уровня: каждый — отдельная ошибка. */
+  const wrongMoves = (session: Session): Lines[] => {
+    const { puzzle, solution } = session;
+    const stations = new Set(puzzle.pairs.flat());
+    return puzzle.pairs.flatMap(([a, b], pair) => ([0, 1] as const).flatMap((side) => {
+      const from = side === 0 ? a : b;
+      const right = side === 0 ? solution![pair]![1]! : solution![pair]!.at(-2)!;
+      return neighbours(puzzle.size, from).filter((to) => to !== right && !stations.has(to)).map((to) =>
+        emptyLines(puzzle).map((old, i) => (i !== pair ? old : side === 0 ? [[a, to], [b]] : [[a], [b, to]])) as Lines);
+    }));
+  };
+
+  it('две ошибки возвращаются бесплатно, третья и дальше — только за награду, потолка нет', () => {
+    const { session, time } = party({ kind: 'level', index: 92 });
+    const moves = wrongMoves(session);
+    expect(moves.length).toBeGreaterThan(11);
+    const empty = emptyLines(session.puzzle);
+    for (const [i, left] of [[0, 2], [1, 1]] as const) {
+      expect(session.commit(moves[i]!)).toBe(true);
+      expect([session.hearts, session.slip?.fresh, session.isStuck]).toEqual([left, true, false]);
+      expect([session.undo(), session.lines, session.slip]).toEqual([true, empty, null]);
+      // Та же ошибка ещё раз сердечка не стоит.
+      session.commit(moves[i]!);
+      expect([session.hearts, session.slip?.fresh]).toEqual([left, false]);
+      session.undo();
+    }
+    expect(session.isClean).toBe(true);
+    for (let i = 2; i < 11; i++) {
+      session.commit(moves[i]!);
+      expect([session.hearts, session.isStuck, session.undo(), session.commit(empty)]).toEqual([0, true, false, false]);
+      const stopped = session.elapsedMs;
+      time.now += 5000;
+      expect(session.elapsedMs).toBe(stopped);
+      // Выбор переживает перезапуск вместе с ходом, который ждёт возврата.
+      const back = Session.restore(parseGame(serializeGame(session.snapshot()))!, () => 0);
+      expect([back.isStuck, back.lines]).toEqual([true, moves[i]]);
+      expect([session.grantTry(`t${i}`), session.grantTry(`t${i}`)]).toEqual([true, false]);
+      expect([session.hearts, session.isStuck, session.lines]).toEqual([1, false, empty]);
+    }
+    expect(session.isClean).toBe(false);
+  });
+
+  it('отказ заканчивает партию, это переживает перезапуск', () => {
+    const { session } = party({ kind: 'level', index: 92 });
+    expect(session.giveUp()).toBe(false);
+    for (const move of wrongMoves(session).slice(0, 3)) session.commit(move);
+    expect([session.giveUp(), session.isLost, session.isFinished, session.isWon, session.isInProgress, session.isStuck]).toEqual([true, true, true, false, false, false]);
+    const back = Session.restore(parseGame(serializeGame(session.snapshot()))!, () => 0);
+    expect([back.isLost, back.isInProgress, back.grantTry('late')]).toEqual([true, false, false]);
+  });
+
+  it('верные ходы сердечек не стоят, а оставленную неверную линию можно вести дальше', async () => {
+    await fc.assert(fc.property(fc.nat(99), fc.array(fc.tuple(fc.nat(), fc.nat(), fc.boolean()), { maxLength: 12 }), (index, cuts) => {
+      const { session } = party({ kind: 'level', index });
+      for (const [p, l, back] of cuts) {
+        const pair = p % session.puzzle.pairs.length;
+        const path = session.solution![pair]!;
+        const part = (back ? [...path].reverse() : path).slice(0, 1 + (l % (path.length - 1)));
+        const [a, b] = session.puzzle.pairs[pair]!;
+        session.commit(session.lines.map((old, i) => (i === pair ? (back ? [[a], part] : [part, [b]]) : old)) as Lines);
+        if (session.slip || session.hearts !== 3) return false;
+      }
+      return true;
+    }), { numRuns: 300 });
+    const { session } = party({ kind: 'level', index: GAPPED.level });
+    const { puzzle, solution } = session;
+    const path = GAPPED.paths.find((way, i) => String(way) !== String(solution![i]))!;
+    const pair = GAPPED.paths.indexOf(path);
+    const grow = (length: number): Lines => emptyLines(puzzle).map((old, i) => (i === pair ? [path.slice(0, length), old[1]] : old));
+    const turn = path.findIndex((cell, i) => cell !== solution![pair]![i]);
+    session.commit(grow(turn + 1));
+    expect(session.hearts).toBe(2);
+    session.commit(grow(turn + 2));
+    expect([session.hearts, session.slip]).toEqual([2, null]);
+    expect(findSlip(solution!, grow(turn + 2), emptyLines(puzzle))).toBeNull();
+  });
+
   it('пауза останавливает время и ходы, простой после двух минут не считается', () => {
     const { session, time } = party();
     time.now = 5000;
@@ -109,9 +188,13 @@ describe('сохранение', () => {
     expect(text).not.toContain('solution');
     const change = (patch: object) => JSON.stringify({ ...JSON.parse(text), ...patch });
     expect(parseGame(text)).not.toBeNull();
-    for (const bad of ['', '{', 'null', '[]', change({ v: 99 }), change({ mode: { kind: 'level', index: LEVEL_COUNT } }), change({ mode: { kind: 'level', index: 1 } }), change({ puzzle: 'x' }), change({ lines: '!!!' }), change({ hints: 4 }), change({ hints: -1 }), change({ elapsedMs: 'x' }), change({ id: 5 }), change({ past: 3 })]) {
+    for (const bad of ['', '{', 'null', '[]', change({ v: 99 }), change({ mode: { kind: 'level', index: LEVEL_COUNT } }), change({ mode: { kind: 'level', index: 1 } }), change({ puzzle: 'x' }), change({ lines: '!!!' }), change({ hints: 4 }), change({ mistakes: 3 }), change({ mistakes: [[0, 7]] }), change({ mistakes: [[1, 0]] }), change({ mistakes: [[0, 1], [0, 1]] }), change({ extra: 1 }), change({ over: true }), change({ over: 1 }), change({ mistakes: [[0, 1], [1, 2], [2, 3], [3, 4]] }), change({ hints: -1 }), change({ elapsedMs: 'x' }), change({ id: 5 }), change({ past: 3 })]) {
       expect(parseGame(bad), bad.slice(0, 80)).toBeNull();
     }
+    // Партия из 0.9.5 и раньше: сердечек там не было, все три на месте.
+    const old = JSON.parse(text);
+    for (const key of ['mistakes', 'extra', 'over']) delete old[key];
+    expect(parseGame(JSON.stringify(old))).toMatchObject({ mistakes: [], extra: 0, over: false });
     // Испорченная отмена не губит саму партию.
     expect(parseGame(change({ past: ['мусор', 5] }))!.past).toEqual([]);
     await fc.assert(fc.property(fc.string(), fc.jsonValue(), (a, b) => {

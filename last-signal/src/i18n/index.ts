@@ -155,6 +155,13 @@ export interface Strings {
   adCancel: string;
   /** Метка в итоге: на поле брали совет. */
   withHint: string;
+  wrongMove: string;
+  wrongAgain: string;
+  keep: string;
+  takeBack: string;
+  /** Дополняет общие слова серии: поле остаётся, но последний ход уходит. */
+  wrongBack: string;
+  withAd: string;
 }
 
 export const dictionaries: Record<'ru' | 'en', Strings> = { ru, en };

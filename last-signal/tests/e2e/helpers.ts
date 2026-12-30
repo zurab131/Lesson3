@@ -1,10 +1,19 @@
 import type { Page } from '@playwright/test';
 import { solve } from '../../src/engine/count';
+import { neighbours, stationMap } from '../../src/engine/puzzle';
 import { levelPuzzle } from '../../src/levels';
 
 export type Point = [number, number];
 /** Ответ уровня: путь каждой пары. Решатель тот же, что проверял уровни. */
 export const answer = (level: number): number[][] => solve(levelPuzzle(level))!;
+
+/** Все неверные первые шаги от станций: [станция, соседняя клетка]. */
+export function wrongSteps(level: number): [number, number][] {
+  const puzzle = levelPuzzle(level);
+  const station = stationMap(puzzle);
+  return answer(level).flatMap((path) => [path, [...path].reverse()].flatMap(([from, right]) =>
+    neighbours(puzzle.size, from!).filter((to) => to !== right && station[to]! < 0).map((to): [number, number] => [from!, to])));
+}
 
 /** Настоящий палец: события касания идут через браузер, а не подделываются в странице. */
 export async function touch(page: Page) {

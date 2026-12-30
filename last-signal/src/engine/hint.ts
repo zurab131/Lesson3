@@ -15,16 +15,46 @@ export type Hint =
   /** Коротко не объяснить: показываем верный ход из решения и честно говорим об этом. */
   | { kind: 'plain'; pair: number; side: 0 | 1; head: number; cells: number[] };
 
+/** Номер первой клетки куска, которая ушла с единственно верного пути, или −1. */
+function turnAway(lines: Lines, solution: number[][], pair: number, side: 0 | 1): number {
+  const path = solution[pair]!;
+  return lines[pair]![side].findIndex((cell, i) => cell !== path[side === 0 ? i : path.length - 1 - i]);
+}
+
+/** Неверный ход: шаг между двумя соседними клетками, меньшая впереди. По нему узнаётся повтор той же ошибки. */
+export type Slip = readonly [number, number];
+export const sameSlip = (a: Slip, b: Slip): boolean => a[0] === b[0] && a[1] === b[1];
+
+const hasStep = (lines: Lines, [a, b]: Slip): boolean =>
+  lines.some((strands) => strands.some((strand) => strand.some((cell, i) => i > 0 && ((cell === a && strand[i - 1] === b) || (cell === b && strand[i - 1] === a)))));
+
+/**
+ * Новый поворот не туда, который появился с этим ходом. Пока прежняя ошибка пары остаётся на поле,
+ * продолжать ту же линию можно: второй раз за неё не спрашивают.
+ */
+export function findSlip(solution: number[][], before: Lines, after: Lines): { slip: Slip; cell: number } | null {
+  const slips = (lines: Lines, pair: number) => ([0, 1] as const).flatMap((side) => {
+    const at = turnAway(lines, solution, pair, side);
+    if (at < 1) return [];
+    const [from, to] = [lines[pair]![side][at - 1]!, lines[pair]![side][at]!];
+    return [{ slip: [Math.min(from, to), Math.max(from, to)] as Slip, cell: to }];
+  });
+  for (let pair = 0; pair < after.length; pair++) {
+    if (after[pair] === before[pair] || slips(before, pair).some(({ slip }) => hasStep(after, slip))) continue;
+    const fresh = slips(after, pair)[0];
+    if (fresh) return fresh;
+  }
+  return null;
+}
+
 export function findHint(puzzle: Puzzle, lines: Lines, solution = solve(puzzle)): Hint | null {
   if (!solution) return null;
 
   // Ошибка раньше всего: дальше от неё советовать бесполезно.
   for (let pair = 0; pair < lines.length; pair++) {
     for (const side of [0, 1] as const) {
-      const strand = lines[pair]![side];
-      const right = side === 0 ? solution[pair]! : [...solution[pair]!].reverse();
-      const at = strand.findIndex((cell, i) => cell !== right[i]);
-      if (at > 0) return { kind: 'wrong', pair, side, cell: strand[at - 1]!, keep: at };
+      const at = turnAway(lines, solution, pair, side);
+      if (at > 0) return { kind: 'wrong', pair, side, cell: lines[pair]![side][at - 1]!, keep: at };
     }
   }
 

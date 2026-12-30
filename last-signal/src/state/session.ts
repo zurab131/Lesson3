@@ -1,4 +1,6 @@
-import { FREE_HINTS, hintsLeft } from '../canon/rules';
+import { FREE_HINTS, heartsLeft, hintsLeft, mustChoose } from '../canon/rules';
+import { solve } from '../engine/count';
+import { findSlip, sameSlip, type Slip } from '../engine/hint';
 import { emptyLines, erase, filledCount, isSolved, joinedCount, sameLines, type Lines } from '../engine/lines';
 import type { Puzzle } from '../engine/puzzle';
 import { puzzleOf, type Mode } from '../levels';
@@ -18,6 +20,10 @@ export class Session {
   private paused = false;
   /** Последний ход, совет или возврат в партию. */
   private activeAt = 0;
+  /** Решение у поля одно, поэтому неверный ход виден сразу. */
+  readonly solution: number[][] | null;
+  /** Чем плох последний ход: клетка, куда линия свернула, и новая ли это ошибка. */
+  slip: { cell: number; fresh: boolean } | null = null;
 
   private constructor(
     readonly puzzle: Puzzle,
@@ -30,20 +36,27 @@ export class Session {
     private bonusCount: number,
     /** Номера уже выданных наград: одна награда — один раз, даже после сбоя. */
     private readonly grants: string[],
+    /** Разные ошибки этой партии. Каждая забирает сердечко один раз. */
+    private readonly mistakes: Slip[],
+    /** Попытки, полученные за рекламу. */
+    private extra: number,
+    /** Игрок отказался от продолжения. */
+    private over: boolean,
     elapsedMs: number,
     private readonly clock: Clock,
   ) {
+    this.solution = solve(puzzle);
     this.accumulatedMs = elapsedMs;
   }
 
   static start(mode: Mode, id: string, clock: Clock): Session {
     const puzzle = puzzleOf(mode);
-    return new Session(puzzle, mode, id, emptyLines(puzzle), [], 0, 0, [], 0, clock);
+    return new Session(puzzle, mode, id, emptyLines(puzzle), [], 0, 0, [], [], 0, false, 0, clock);
   }
 
   /** Восстановленная партия всегда стоит на паузе. */
   static restore(s: SavedGame, clock: Clock): Session {
-    const session = new Session(s.puzzle, s.mode, s.id, s.lines, [...s.past], s.hints, s.bonus, [...s.grants], s.elapsedMs, clock);
+    const session = new Session(s.puzzle, s.mode, s.id, s.lines, [...s.past], s.hints, s.bonus, [...s.grants], [...s.mistakes], s.extra, s.over, s.elapsedMs, clock);
     session.paused = true;
     return session;
   }
@@ -64,9 +77,22 @@ export class Session {
     return this.past.length > 0 && !this.isFinished;
   }
 
-  /** Партия честная: без советов. Только такая идёт в рекорды и даёт звезду. */
+  get hearts(): number {
+    return heartsLeft(this.mistakes.length, this.extra);
+  }
+
+  /** Сердечек нет, и неверный ход ещё на поле: вернуть его за рекламу или закончить. */
+  get isStuck(): boolean {
+    return !this.over && mustChoose(this.mistakes.length, this.extra);
+  }
+
+  get isLost(): boolean {
+    return this.over;
+  }
+
+  /** Партия честная: без советов и возврата за рекламу. Только такая идёт в рекорды и даёт звезду. */
   get isClean(): boolean {
-    return this.hintCount === 0;
+    return this.hintCount === 0 && this.extra === 0;
   }
 
   get joined(): number {
@@ -77,8 +103,13 @@ export class Session {
     return filledCount(this.puzzle, this.current);
   }
 
-  get isFinished(): boolean {
+  get isWon(): boolean {
     return isSolved(this.puzzle, this.current);
+  }
+
+  /** Ходить больше некуда: победа или проигрыш. */
+  get isFinished(): boolean {
+    return this.over || this.isWon;
   }
 
   /** Все станции связаны, но пустые клетки остались: сигнал ещё не прошёл. */
@@ -93,7 +124,11 @@ export class Session {
 
   /** Новые линии после движения, совета или стирания. Одно действие — одна отмена. */
   commit(lines: Lines): boolean {
-    if (this.paused || this.isFinished || sameLines(lines, this.current)) return false;
+    if (this.paused || this.isFinished || this.isStuck || sameLines(lines, this.current)) return false;
+    const found = this.solution && findSlip(this.solution, this.current, lines);
+    const fresh = !!found && !this.mistakes.some((old) => sameSlip(old, found.slip));
+    if (found && fresh) this.mistakes.push(found.slip);
+    this.slip = found && { cell: found.cell, fresh };
     this.past.push(this.current);
     this.current = lines;
     this.wake();
@@ -101,8 +136,9 @@ export class Session {
   }
 
   undo(): boolean {
-    if (this.paused || !this.canUndo) return false;
+    if (this.paused || this.isStuck || !this.canUndo) return false;
     this.current = this.past.pop()!;
+    this.slip = null;
     this.wake();
     return true;
   }
@@ -129,6 +165,24 @@ export class Session {
     if (this.grants.includes(rewardId)) return false;
     this.grants.push(rewardId);
     this.bonusCount++;
+    return true;
+  }
+
+  /** Реклама досмотрена: неверный ход возвращается, есть ещё одна попытка. false — эта награда уже выдана. */
+  grantTry(rewardId: string): boolean {
+    if (!this.isStuck || this.grants.includes(rewardId)) return false;
+    this.grants.push(rewardId);
+    this.extra++;
+    this.current = this.past.pop() ?? this.current;
+    this.slip = null;
+    this.wake();
+    return true;
+  }
+
+  giveUp(): boolean {
+    if (!this.isStuck) return false;
+    this.wake();
+    this.over = true;
     return true;
   }
 
@@ -162,7 +216,7 @@ export class Session {
   wake(): void {
     this.accumulatedMs = this.elapsedMs;
     this.activeAt = this.clock();
-    this.runningSince = this.paused || this.isFinished ? null : this.activeAt;
+    this.runningSince = this.paused || this.isFinished || this.isStuck ? null : this.activeAt;
   }
 
   snapshot(): SavedGame {
@@ -175,6 +229,9 @@ export class Session {
       hints: this.hintCount,
       bonus: this.bonusCount,
       grants: this.grants.slice(-20),
+      mistakes: [...this.mistakes],
+      extra: this.extra,
+      over: this.over,
       elapsedMs: Math.round(this.elapsedMs),
     };
   }

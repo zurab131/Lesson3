@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { answer, centers, corners, home, openLevel, saved, seed, touch, type Point } from './helpers';
+import { answer, centers, corners, home, openLevel, saved, seed, touch, type Point, wrongSteps } from './helpers';
 
 const outcome = (page: Page) => page.locator('.result');
 const links = (page: Page) => page.locator('#links');
@@ -71,6 +71,8 @@ test('вести можно с любого конца, назад — стир�
   await finger.drag(at(c, [6, 7, 8, 9]));
   await expect(links(page)).toHaveText('1/4');
   expect((await saved(page, 'game')).lines.split('!')[0]).toBe((await saved(page, 'game')).past.at(-1).split('!')[0]);
+  // Линия ушла не туда: забрала сердечко, ход возвращаем.
+  await page.getByRole('button', { name: 'Вернуть ход' }).tap();
   // Вперёд на всю длину и назад, не отрывая пальца: линии как не было.
   await finger.drag(at(c, [...second.slice(0, 4), ...second.slice(0, 3).reverse()]));
   await expect(page.locator('.status')).toHaveText(/ из 25$/);
@@ -157,6 +159,7 @@ test('совет объясняет, сначала находит ошибку,
   const finger = await touch(page);
   const c = await centers(page);
   await finger.drag(at(c, [6, 7, 12]));
+  await page.getByRole('button', { name: 'Оставить' }).tap();
   await page.locator('.hint-button').tap();
   await expect(page.locator('.advice')).toContainText('квадрат');
   await page.locator('.advice .primary').tap();
@@ -174,6 +177,53 @@ test('совет объясняет, сначала находит ошибку,
   await solveBy(page, 0);
   await expect(outcome(page)).toContainText('с советом');
   expect((await saved(page, 'progress'))[0].clean).toBe(false);
+});
+
+test('неверный ход: вернуть, оставить, вернуть за рекламу или проиграть', async ({ page }) => {
+  await seed(page, { done: 92 });
+  await openLevel(page, 92);
+  const finger = await touch(page);
+  const c = await centers(page);
+  const steps = wrongSteps(92);
+  const hearts = page.locator('.hearts');
+  const lines = async () => (await saved(page, 'game')).lines;
+  const empty = await lines();
+  await finger.drag(at(c, steps[0]!));
+  await expect(hearts).toHaveAttribute('aria-label', 'Сердечки: 2 из 3');
+  await expect(page.locator('.advice')).toContainText('минус сердечко');
+  await page.getByRole('button', { name: 'Вернуть ход' }).tap();
+  await expect.poll(lines).toBe(empty);
+  await expect(page.locator('.undo')).toBeDisabled();
+  // Повтор прощён, но сказано, что здесь уже пробовали. Можно и оставить.
+  await finger.drag(at(c, steps[0]!));
+  await expect(page.locator('.advice')).toContainText('сердечко цело');
+  await page.getByRole('button', { name: 'Оставить' }).tap();
+  await expect(page.locator('.undo')).toBeEnabled();
+  await page.locator('.undo').tap();
+  // Пока предложение на экране, можно просто играть дальше.
+  await finger.drag(at(c, steps[1]!));
+  await expect(hearts).toHaveAttribute('aria-label', 'Сердечки: 1 из 3');
+  await page.getByRole('button', { name: 'Вернуть ход' }).tap();
+  await finger.drag(at(c, steps[2]!));
+  await expect(page.locator('.sheet')).toContainText('Отменится только неверный ход');
+  // «Назад» ничего не решает за игрока: выбор ждёт его на том же месте.
+  await page.evaluate(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+  if (await page.locator('.levels').count()) await page.locator('.level').nth(92).tap();
+  await page.getByRole('button', { name: 'Посмотреть рекламу и продолжить' }).tap();
+  await page.getByRole('button', { name: 'Досмотрено, награда' }).tap();
+  await expect(hearts).toHaveAttribute('aria-label', 'Сердечки: 1 из 3');
+  await expect.poll(lines).toBe(empty);
+  await finger.drag(at(await centers(page), steps[3]!));
+  await page.getByRole('button', { name: 'Закончить игру' }).tap();
+  await expect(outcome(page)).toContainText('Игра окончена');
+  // Проигранный уровень не пройден, а после перезапуска начинается заново.
+  expect(Object.keys(await saved(page, 'progress'))).toHaveLength(92);
+  await page.reload();
+  await page.locator('.splash').tap();
+  await expect(page.getByRole('button', { name: /^Продолжить/ })).toHaveCount(0);
+  await page.getByRole('button', { name: /^Путешествие/ }).tap();
+  await page.locator('.level').nth(92).tap();
+  await expect(hearts).toHaveAttribute('aria-label', 'Сердечки: 3 из 3');
 });
 
 test('ролик прерван остановкой игры: после награды совет один, до награды его нет', async ({ page }) => {
