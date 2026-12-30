@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { letters } from './system-letters';
 import { answer, centers, home, seed, touch } from './helpers';
 
 const SIZES = [[320, 568], [360, 640], [393, 780], [412, 860], [600, 960], [780, 360]] as const;
@@ -35,7 +36,7 @@ const faults = (page: Page) => page.evaluate(() => {
 for (const theme of ['dark', 'light', 'soft', 'contrast'] as const) {
   for (const language of ['ru', 'en'] as const) {
     test(`всё помещается: ${theme}, ${language}`, async ({ page }) => {
-      test.setTimeout(120_000);
+      test.setTimeout(180_000);
       await seed(page, { done: 92, settings: { theme, language, reduceMotion: true } });
       await home(page, '?today=2026-12-29');
       const back = () => page.locator('.bar .icon-button').first().click();
@@ -51,6 +52,12 @@ for (const theme of ['dark', 'light', 'soft', 'contrast'] as const) {
             expect.soft(await faults(page), `${name} ${width}×${height} шрифт ${scale}`).toEqual([]);
             if (process.env.SHOTS) await page.screenshot({ path: `test-results/matrix/${name}-${theme}-${language}-${width}-x${scale}.png` });
           }
+          await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+          expect(await letters(page, 1.3)).toBeGreaterThan(40);
+          await page.waitForTimeout(30);
+          expect.soft(await faults(page), `${name} ${width}×${height} крупные буквы`).toEqual([]);
+          if (process.env.SHOTS) await page.screenshot({ path: `test-results/matrix/${name}-${theme}-${language}-${width}-letters.png` });
+          await letters(page, 1);
         }
         await page.setViewportSize({ width: 393, height: 780 });
         await page.evaluate(() => { document.documentElement.style.fontSize = ''; dispatchEvent(new Event('resize')); });

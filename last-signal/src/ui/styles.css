@@ -217,7 +217,9 @@ h1, h2, h3 { font-family: var(--display); font-weight: 700; }
 .button.primary { background: var(--main); box-shadow: inset 0 -4px 0 var(--main-deep); color: var(--on-main); }
 .button.quiet { min-height: 56px; background: var(--sheet); box-shadow: 0 0 0 1px var(--edge); }
 .menu { display: grid; grid-gap: var(--gap); width: 100%; }
-.menu-row { display: grid; grid-gap: var(--gap); grid-template-columns: repeat(auto-fit, minmax(min(8.5rem, 100%), 1fr)); width: 100%; }
+/* Поровну, пока слова помещаются. Крупный шрифт Android растит только буквы, поэтому мерим по словам. */
+.menu-row { display: flex; flex-wrap: wrap; margin: calc(var(--gap) / -2); }
+.menu-row > .button { flex: 1 1 8.5rem; width: auto; min-width: min-content; margin: calc(var(--gap) / 2); }
 
 /* Главный экран */
 .home { padding: 0; overflow-x: hidden; overflow-y: auto; }
@@ -295,14 +297,16 @@ h1, h2, h3 { font-family: var(--display); font-weight: 700; }
 .controls { width: 100%; max-width: 480px; }
 .status { display: flex; align-items: center; justify-content: center; min-height: 2.6em; margin-bottom: 8px; font-size: 1.0625rem; line-height: 1.25; text-align: center; font-variant-numeric: tabular-nums; color: var(--ink-soft); }
 .status.gap { padding: 2px 10px; border-radius: 10px; background: var(--amber); color: var(--on-amber); font-weight: 700; }
-.tools { display: grid; grid-gap: 10px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.tools { display: flex; }
+.tool + .tool { margin-left: 10px; }
 .tool {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-width: 0;
+  flex: 1 1 0;
+  min-width: min-content;
   min-height: 70px;
   padding: 6px 2px 9px;
   border-radius: var(--radius);
@@ -335,7 +339,7 @@ h1, h2, h3 { font-family: var(--display); font-weight: 700; }
 .advice p { margin: 2px 4px 10px; font-size: 1.125rem; line-height: 1.32; text-align: center; }
 
 /* Кнопки совета всегда рядом: вставшие друг под друга, они отнимают место у поля. */
-.advice .menu-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.advice .menu-row > .button { flex-basis: 0; }
 @media (max-width: 380px) {
   .advice p { font-size: min(1.125rem, 5.8vw); }
   .advice .button { padding-left: 6px; padding-right: 6px; font-size: min(1.1875rem, 5.6vw); }
@@ -394,6 +398,7 @@ h1, h2, h3 { font-family: var(--display); font-weight: 700; }
 .page { display: flex; flex-direction: column; padding-bottom: 0; }
 .page .bar { padding-bottom: 10px; }
 .page h1 { font-size: min(1.5rem, 6.6vw); text-align: center; }
+@media (max-width: 340px) { .page h1 { font-size: 5.6vw; } }
 .tally { min-width: 54px; font-family: var(--display); font-size: 1rem; text-align: right; }
 .scroll { flex: 1 1 0; min-height: 0; overflow-x: hidden; overflow-y: auto; }
 .page .scroll > * { max-width: 480px; margin-left: auto; margin-right: auto; }
@@ -741,7 +746,7 @@ h1, h2, h3 { font-family: var(--display); font-weight: 700; }
   .result.over { padding: 0; background: none; box-shadow: none; }
   .fold, .result .award { display: none; }
   .hint-button b { top: 0; }
-  .tool { font-size: 17px; }
+  .tool { font-size: 15px; }
   .moment { flex-direction: row; align-items: center; }
   .moment .view { align-self: stretch; }
   .moment .card { flex: 1 1 0; }
