@@ -3,6 +3,7 @@ import { cellsOf, fits, randomFleet, type Fleet } from '../../src/engine/fleet';
 import { fire, newMatch, type Match } from '../../src/engine/match';
 import { createRandom } from '../../src/engine/prng';
 import { serializeDuel } from '../../src/state/save';
+import { systemFont } from './system-font';
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name });
 const cell = (page: Page, n: number) => page.locator(`.stage [data-cell="${n}"]`);
@@ -42,7 +43,7 @@ async function resume(page: Page, left = 20, settings: Record<string, unknown> =
   let match: Match = newMatch([MINE, THEIRS], first);
   for (const c of [...occupied(THEIRS)].slice(0, 20 - left)) match = fire(match, 0, c)!;
   await page.goto('/');
-  await put(page, { settings, game: serializeDuel({ match, level: 1, id: 'e2e', elapsedMs: left < 20 ? 1000 : 0, idleMs: left < 20 ? 0 : null }) });
+  await put(page, { settings, game: serializeDuel({ match, level: 1, id: 'e2e', elapsedMs: left < 20 ? 1000 : 0, idleMs: left < 20 ? 0 : null, hints: 0, rewards: [] }) });
   await page.reload();
   await button(page, /^(Продолжить|Continue)/).tap();
   await expect(page.locator('.battle')).toBeVisible();
@@ -264,6 +265,8 @@ async function toBattle(page: Page, friend: Page) {
   await expect(status(friend)).toContainText('Соперник уже готов');
   await button(friend, 'Готово').tap();
   for (const p of [page, friend]) await expect(p.locator('.battle')).toBeVisible();
+  // В игре с другом нет ни советов, ни рекламы.
+  for (const p of [page, friend]) await expect(p.locator('.hint-button')).toHaveCount(0);
 }
 const isMine = (page: Page) => page.locator('.status.mine').count().then((n) => n > 0);
 /** Стреляет тот, чей ход, пока партия не кончится или не наберётся столько выстрелов. */
@@ -437,9 +440,70 @@ for (const [width, height] of SIZES) {
   });
 }
 
+for (const [width, height] of [[320, 640], [360, 640], [393, 780], [412, 915], [600, 960]] as const) {
+  test(`главный ${width}×${height}: рисунок не вытесняет кнопки, полка видна без прокрутки`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    for (const [theme, language] of [['dark', 'ru'], ['light', 'en'], ['soft', 'ru'], ['contrast', 'en']] as const) {
+      await resume(page, 20, { theme, language });
+      await page.locator('.bar .icon-button').first().tap();
+      // С начатой партией кнопок больше всего.
+      await expect(page.locator('.home .button')).toHaveCount(6);
+      const bottom = await page.locator('.home .menu').evaluate((e) => e.getBoundingClientRect().bottom);
+      expect(bottom, `${theme} ${language}`).toBeLessThanOrEqual(height);
+      await expect(page.locator('.shelf-button')).toBeInViewport({ ratio: 1 });
+    }
+  });
+}
+
+test('совет: куда смотреть, почему, выстрел; помещается и не подсматривает', async ({ page }) => {
+  test.setTimeout(60_000);
+  for (const [width, height, size] of [[320, 568, 1], [320, 568, 1.3], [360, 640, 1.3], [393, 780, 1.3], [600, 960, 1.3], [780, 360, 1.3]] as const) {
+    await page.setViewportSize({ width, height });
+    for (const language of ['ru', 'en']) {
+      await page.unroute('**/*.css');
+      if (size > 1) await systemFont(page, size);
+      await resume(page, 13, { language });
+      const fits = async (selector: string) => {
+        const faults = await page.locator(selector).evaluateAll((all) => all.flatMap((e) => {
+          const b = e.getBoundingClientRect();
+          return b.bottom > innerHeight + 1 || b.right > innerWidth + 1 || e.scrollWidth > e.clientWidth + 1 || (e.matches('button') && b.height < 48) ? [`${e.className} ${b.right | 0},${b.bottom | 0}`] : [];
+        }));
+        expect(faults, `${width} ${language}`).toEqual([]);
+      };
+      await fits('.hint-button, .roster');
+      await expect(page.locator('.hint-button b')).toHaveText('3');
+      await page.locator('.hint-button').tap();
+      await expect(page.locator('.cell.zone')).not.toHaveCount(0);
+      await expect(page.locator('.stage .cell.aimed')).toHaveCount(0);
+      await fits('.hint-panel, .hint-panel button, .hint-panel p');
+      await page.locator('.hint-panel .primary').tap();
+      await expect(page.locator('.stage .cell.aimed')).toHaveCount(1);
+      await fits('.hint-panel, .hint-panel button, .hint-panel p');
+      // Закрыл и открыл снова на том же ходу: это тот же совет.
+      await page.locator('.hint-panel .quiet').tap();
+      await page.locator('.hint-button').tap();
+      await page.locator('.hint-panel .primary').tap();
+      const target = await page.locator('.stage .cell.aimed').getAttribute('data-cell');
+      await page.locator('.hint-panel .primary').tap();
+      await expect(cell(page, Number(target))).toHaveClass(/miss|hit|sunk/);
+      await expect(page.locator('.hint-panel')).toHaveCount(0);
+      expect(await saved(page, 'game')).toMatchObject({ hints: 1, rewards: [] });
+    }
+  }
+});
+
+test('победа с советом не становится рекордом и так подписана', async ({ page }) => {
+  await resume(page, 1);
+  await page.locator('.hint-button').tap();
+  await page.locator('.hint-panel .quiet').tap();
+  await cell(page, rest(1)[0]!).tap();
+  await expect(page.locator('.result')).toContainText('с советом');
+  expect((await saved(page, 'stats')).robot[1]).toEqual({ games: 1, wins: 1, streak: 1, best: null });
+});
+
 test('крупный шрифт системы 1,3: бой и итог помещаются', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 640 });
-  await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => (document.documentElement.style.fontSize = '130%')));
+  await systemFont(page, 1.3);
   await resume(page, 1);
   for (const part of ['.bar', '.status', '.stage', '.dock']) {
     const box = (await page.locator(`.game > ${part}`).boundingBox())!;

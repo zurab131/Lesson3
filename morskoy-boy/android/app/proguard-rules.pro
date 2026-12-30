@@ -19,3 +19,8 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# WorkManager приходит вместе с рекламой Google. Его старые правила не сохраняют конструкторы,
+# которые он вызывает по имени, и сжатая игра падает при запуске.
+-keep class * extends androidx.room.RoomDatabase { <init>(); }
+-keep class * extends androidx.work.InputMerger { <init>(); }

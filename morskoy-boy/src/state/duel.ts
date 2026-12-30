@@ -1,3 +1,4 @@
+import { hintsLeft } from '../canon/rules';
 import { randomFleet, type Fleet } from '../engine/fleet';
 import { fire, marksOf, newMatch, viewOf, type Match, type Side, type View } from '../engine/match';
 import { createRandom, randomBelow } from '../engine/prng';
@@ -15,6 +16,9 @@ export interface SavedDuel {
   id: string;
   elapsedMs: number;
   idleMs: number | null;
+  /** Советы: сколько взято и номера наград за рекламу. */
+  hints: number;
+  rewards: readonly string[];
 }
 
 /** Партия с роботом: очередь ходов, пауза и время. */
@@ -33,6 +37,8 @@ export class Duel {
     private readonly changed: () => void,
     elapsedMs = 0,
     idleMs: number | null = null,
+    private hintCount = 0,
+    private readonly rewards: string[] = [],
   ) {
     this.watch = new Stopwatch(clock, elapsedMs, idleMs);
   }
@@ -44,7 +50,7 @@ export class Duel {
   }
 
   static restore(saved: SavedDuel, clock: Clock, thinking: () => number, changed: () => void): Duel {
-    return new Duel(saved.match, saved.level, saved.id, clock, thinking, changed, saved.elapsedMs, saved.idleMs);
+    return new Duel(saved.match, saved.level, saved.id, clock, thinking, changed, saved.elapsedMs, saved.idleMs, saved.hints, [...saved.rewards]);
   }
 
   get match(): Match {
@@ -58,6 +64,25 @@ export class Duel {
   }
   get elapsedMs(): number {
     return this.watch.elapsedMs;
+  }
+
+  get hintsLeft(): number {
+    return hintsLeft(this.hintCount, this.rewards.length);
+  }
+  /** Без советов: только такая победа идёт в рекорд. */
+  get isClean(): boolean {
+    return this.hintCount === 0;
+  }
+  useHint(): boolean {
+    if (this.hintsLeft === 0) return false;
+    this.hintCount++;
+    return true;
+  }
+  /** Совет за рекламу. false — эта награда уже выдана. */
+  grantHint(rewardId: string): boolean {
+    if (this.rewards.includes(rewardId)) return false;
+    this.rewards.push(rewardId);
+    return true;
   }
 
   fire(cell: number): boolean {
@@ -77,7 +102,15 @@ export class Duel {
 
   snapshot(): SavedDuel {
     const { idleMs } = this.watch;
-    return { match: this.current, level: this.level, id: this.id, elapsedMs: Math.round(this.elapsedMs), idleMs: idleMs === null ? null : Math.round(idleMs) };
+    return {
+      match: this.current,
+      level: this.level,
+      id: this.id,
+      elapsedMs: Math.round(this.elapsedMs),
+      idleMs: idleMs === null ? null : Math.round(idleMs),
+      hints: this.hintCount,
+      rewards: [...this.rewards],
+    };
   }
 
   private apply(side: Side, cell: number): boolean {

@@ -1,5 +1,5 @@
 import { parseFleet, type Fleet } from '../src/engine/fleet';
-import { fire, newMatch, other, pass, viewOf, type Match, type Side } from '../src/engine/match';
+import { fire, newMatch, other, pass, replay, viewOf, type Match, type Side } from '../src/engine/match';
 import { isCode, MAX_PASSES, OFFLINE_MS, PROTOCOL, TURN_MS, type Fault, type Phase, type Reason, type RoomState, type ToPhone } from '../src/net/protocol';
 
 /** Одно соединение. Комнатам всё равно, какая под ним сеть. */
@@ -48,6 +48,12 @@ export const AWAY_MS = 10 * 60_000;
 export const MAX_GUESSES = 10;
 const GUESS_WINDOW_MS = 60_000;
 
+/** Меняется вместе с устройством записи: старую новая версия просто не прочтёт. */
+const DUMP_VERSION = 1;
+const REASONS: readonly Reason[] = ['fleet', 'resign', 'timeout', 'offline'];
+const isSide = (v: unknown): v is Side => v === 0 || v === 1;
+const isAge = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+
 const phaseOf = (room: Room): Phase =>
   room.winner !== null ? 'over' : room.match ? 'battle' : room.seats[1] ? 'placing' : 'waiting';
 
@@ -56,11 +62,72 @@ const phaseOf = (room: Room): Phase =>
  * Телефон присылает только желания, а получает только то, что его игроку можно видеть.
  */
 export class Rooms {
+  /** Растёт с каждой переменой, которую стоит записать. */
+  changes = 0;
   private readonly rooms = new Map<string, Room>();
   private readonly places = new Map<Phone, { room: Room; side: Side }>();
   private readonly guesses = new Map<string, { count: number; since: number }>();
 
   constructor(private readonly tools: Tools) {}
+
+  /**
+   * Всё, что нужно, чтобы после перезапуска сервера партии продолжились: коды, метки мест, расстановки и ходы.
+   * Адресов, имён и другого об игроках здесь нет, потому что сервер их и не хранит.
+   */
+  dump(): string {
+    const now = this.tools.now();
+    const rooms = [...this.rooms.values()].map(({ code, seats, match, first, winner, reason, turnSince, v, touched }) => ({
+      code,
+      seats: seats.map((seat) => seat && { token: seat.token, fleet: seat.fleet, passes: seat.passes, rematch: seat.rematch, gone: seat.gone }),
+      match: match && { first: match.first, moves: match.moves },
+      first,
+      winner,
+      reason,
+      turnAge: now - turnSince,
+      v,
+      age: now - touched,
+    }));
+    return JSON.stringify({ v: DUMP_VERSION, rooms });
+  }
+
+  /** Возвращает комнаты из записи. Всё, что не сходится с правилами, пропускается. Время простоя никому не засчитано. */
+  load(text: string): void {
+    let raw: unknown;
+    try {
+      raw = JSON.parse(text);
+    } catch {
+      return;
+    }
+    const { v, rooms } = (raw ?? {}) as { v?: unknown; rooms?: unknown };
+    if (v !== DUMP_VERSION || !Array.isArray(rooms)) return;
+    for (const item of rooms.slice(0, MAX_ROOMS)) {
+      const room = this.revive(item);
+      if (room) this.rooms.set(room.code, room);
+    }
+  }
+
+  private revive(raw: unknown): Room | null {
+    const now = this.tools.now();
+    const { code, seats, match, first, winner, reason, turnAge, v, age } = (raw ?? {}) as Record<string, unknown>;
+    if (!isCode(code) || !Array.isArray(seats) || seats.length !== 2 || !isSide(first) || !isAge(turnAge) || !isAge(age) || !isAge(v)) return null;
+    const seat = (data: unknown): Seat | null => {
+      const { token, fleet, passes, rematch, gone } = (data ?? {}) as Record<string, unknown>;
+      if (typeof token !== 'string' || token.length === 0 || !isAge(passes)) return null;
+      return { token, phone: null, offlineSince: now, fleet: parseFleet(fleet), passes, rematch: rematch === true, gone: gone === true };
+    };
+    const [one, two] = [seat(seats[0]), seat(seats[1])];
+    if (!one || (seats[1] !== null && !two)) return null;
+    let game: Match | null = null;
+    if (match !== null) {
+      const saved = match as { first?: unknown; moves?: unknown };
+      if (!one.fleet || !two?.fleet || !isSide(saved.first) || !Array.isArray(saved.moves)) return null;
+      game = replay([one.fleet, two.fleet], saved.first, saved.moves);
+      if (!game) return null;
+    }
+    if (winner !== null && (!isSide(winner) || !game)) return null;
+    const why = REASONS.find((r) => r === reason) ?? null;
+    return { code, seats: [one, two], match: game, first, winner, reason: why, turnSince: now - turnAge, v, touched: now - age };
+  }
 
   get size(): number {
     return this.rooms.size;
@@ -272,6 +339,7 @@ export class Rooms {
   }
 
   private close(room: Room): void {
+    this.changes++;
     this.rooms.delete(room.code);
     for (const seat of room.seats) {
       if (!seat?.phone) continue;
@@ -285,6 +353,7 @@ export class Rooms {
   }
 
   private tell(room: Room): void {
+    this.changes++;
     room.v++;
     room.seats.forEach((seat, side) => seat?.phone?.send({ t: 'state', state: this.stateFor(room, side as Side) }));
   }

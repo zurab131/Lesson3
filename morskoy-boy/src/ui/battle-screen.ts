@@ -3,6 +3,8 @@ import { cellsOf, FLEET, SIZE } from '../engine/fleet';
 import { Mark, sizesLeft, type Last, type View } from '../engine/match';
 import { cellName, fill, formatTime, type Strings } from '../i18n';
 import type { Reason } from '../net/protocol';
+import { canonTexts } from '../canon/texts';
+import type { ShotHint } from '../engine/hint';
 import type { Cue } from '../platform/feedback';
 import { hasEffects, type Settings } from '../state/settings';
 import { clear, h } from './dom';
@@ -20,6 +22,13 @@ export interface BattleHandlers {
   fire(cell: number): boolean;
   again(): void;
   home(): void;
+  /** Советы есть только в партии с роботом: в игре с другом их не бывает. */
+  hint?: {
+    left(): number;
+    used(): boolean;
+    /** `null` — совета сейчас нет: игра сама предложит рекламу. */
+    ask(): ShotHint | null;
+  };
   /** Что показать в строке времени, мс. */
   time(): number | null;
 }
@@ -60,6 +69,9 @@ export class BattleScreen {
   private readonly clockTimer: number;
   private readonly foeName: string;
   private aimed: number | null = null;
+  private hint: { shot: ShotHint; shown: boolean } | null = null;
+  private readonly hintButton: HTMLButtonElement | null = null;
+  private readonly hintPanel = h('section', { class: 'hint-panel', role: 'status' });
   /** Выстрел ушёл на сервер, ответа ещё нет. */
   private sent: number | null = null;
   private message = '';
@@ -85,6 +97,10 @@ export class BattleScreen {
     this.mySea.element.classList.add('mini');
     this.stage.append(this.foeSea.element);
     this.log = h('div', { class: 'log' }, this.mySea.element, h('section', { class: 'roster' }, h('h2', {}, t.foeFleet), this.roster));
+    if (on.hint) {
+      this.hintButton = h('button', { class: 'hint-button', onclick: () => this.askHint() });
+      this.log.lastElementChild!.append(this.hintButton);
+    }
     this.dock.append(this.log);
     this.element = h(
       'main',
@@ -123,7 +139,7 @@ export class BattleScreen {
     this.foeSea.setSize(cell, LABEL);
     const dock = wide ? inner - 122 : Math.min(260, inner - 54 - 56 - cell * SIZE - LABEL - 6);
     element.style.setProperty('--dock', `${Math.max(least, dock)}px`);
-    this.mySea.setSize(snap(Math.min(24, (Math.max(least, dock) - 14) / SIZE, (Math.min(clientWidth, wide ? 300 : 566) * 0.56) / SIZE)), 0);
+    this.mySea.setSize(snap(Math.min(24, (Math.max(least, dock) - 14) / SIZE, (wide ? 300 * 0.46 : Math.min(clientWidth, 566) * 0.56) / SIZE)), 0);
     if (hasEffects(this.settings.theme)) {
       const next = wall(this.settings.theme, clientWidth, clientHeight);
       if (this.backdrop) this.backdrop.replaceWith(next);
@@ -151,6 +167,7 @@ export class BattleScreen {
     const before = this.view;
     this.view = view;
     this.online = online;
+    this.hint = null;
     const moved = view.last !== null && (view.shots !== before.shots || !same(view.last, before.last) || view.turn !== before.turn);
     const shot = view.last && !same(view.last, before.last) ? view.last : null;
     this.sent = null;
@@ -188,7 +205,7 @@ export class BattleScreen {
       this.say(t.known);
       return;
     }
-    if (this.settings.aim && this.aimed !== cell) {
+    if (this.settings.aim && this.aimed !== cell && !this.hint?.shown) {
       this.aimed = cell;
       this.on.cue('select');
       this.say(fill(t.aimed, cellName(t, cell)), true);
@@ -201,6 +218,67 @@ export class BattleScreen {
     this.sent = cell;
     if (!this.on.fire(cell)) this.sent = null;
     if (this.sent !== null && this.online) this.render(false);
+  }
+
+  /** Совет в три касания: куда смотреть, почему, выстрел. Стреляет всегда сам игрок. */
+  askHint(): void {
+    if (this.view.turn !== 'me' || this.view.winner || this.hint) return;
+    const shot = this.on.hint!.ask();
+    if (!shot) return;
+    this.aimed = null;
+    this.hint = { shot, shown: false };
+    this.on.cue('select');
+    this.render(false);
+    this.hintPanel.querySelector<HTMLElement>('.primary')?.focus({ preventScroll: true });
+  }
+
+  private renderHint(): void {
+    const { hint, hintButton, hintPanel, text: t } = this;
+    if (hintButton) {
+      const canon = canonTexts[t.code];
+      const left = this.on.hint!.left();
+      clear(hintButton);
+      hintButton.append(
+        icon('bulb'),
+        h('span', {}, t.hint),
+        left > 0 ? h('b', { role: 'img', 'aria-label': `${canon.hintsLeft}: ${left}` }, String(left)) : h('b', { role: 'img', 'aria-label': canon.forAd }, icon('film')),
+      );
+      hintButton.disabled = this.view.turn !== 'me';
+    }
+    this.dock.classList.toggle('hinting', hint !== null);
+    if (!hint) return hintPanel.remove();
+    const { shot, shown } = hint;
+    const where = shot.reason === 'likely' ? t.hintLookSea : t.hintLookShip;
+    const why = fill(t.hintWhy[shot.reason], cellName(t, shot.cell));
+    clear(hintPanel);
+    hintPanel.append(
+      h('p', {}, shown ? why : where),
+      h(
+        'div',
+        { class: 'pair' },
+        h('button', { class: 'button quiet', onclick: () => this.closeHint() }, t.close),
+        shown
+          ? h('button', { class: 'button primary', onclick: () => this.tap(shot.cell) }, t.hintFire)
+          : h('button', { class: 'button primary', onclick: () => this.explainHint() }, t.hintAsk),
+      ),
+    );
+    if (!hintPanel.isConnected) this.dock.append(hintPanel);
+    // Крупный системный шрифт на маленьком экране: пояснение чуть мельче, зато кнопки видны.
+    const words = hintPanel.firstElementChild as HTMLElement;
+    for (let size = 17; size >= 11 && hintPanel.getBoundingClientRect().bottom > this.element.getBoundingClientRect().bottom - 6; size--) words.style.fontSize = `${size}px`;
+  }
+
+  private explainHint(): void {
+    if (!this.hint) return;
+    this.hint = { ...this.hint, shown: true };
+    this.render(false);
+    this.hintPanel.querySelector<HTMLElement>('.primary')?.focus({ preventScroll: true });
+  }
+
+  private closeHint(): void {
+    this.hint = null;
+    this.render(false);
+    this.hintButton?.focus({ preventScroll: true });
   }
 
   private say(message: string, stay = false): void {
@@ -234,7 +312,8 @@ export class BattleScreen {
         marks: view.foeMarks,
         ships: [...view.foeSunk.map((ship) => ({ ship, style: 'found' as const })), ...view.foeRest.map((ship) => ({ ship, style: 'rest' as const }))],
         latest: last?.by === 'me' ? last.cell : null,
-        aimed: this.aimed,
+        aimed: this.hint?.shown ? this.hint.shot.cell : this.aimed,
+        zone: this.hint?.shot.zone ?? [],
         sent: this.sent,
       },
       fresh,
@@ -249,14 +328,15 @@ export class BattleScreen {
     this.left.textContent = String(left.length);
     this.left.prepend(icon('ship'));
     this.left.setAttribute('aria-label', `${t.left} ${left.length}`);
-    // Потопленные остаются в списке бледным контуром: видно, кого уже нет.
+    // Два ряда по два вида: длинный рядом с коротким, чтобы на узком экране осталось место для «Совета».
     clear(this.roster);
-    const afloat = [...left];
-    for (const size of FLEET) {
-      const i = afloat.indexOf(size);
-      if (i >= 0) afloat.splice(i, 1);
-      this.roster.append(shipPicture(size, i < 0));
+    for (const size of [4, 1, 3, 2]) {
+      const count = left.filter((s) => s === size).length;
+      this.roster.append(
+        h('span', { class: count ? 'kind' : 'kind gone', role: 'img', 'aria-label': `${fill(t.shipOf, String(size))}: ${count}` }, shipPicture(size, count === 0), h('b', {}, String(count))),
+      );
     }
+    this.renderHint();
     this.showStatus();
     this.tick();
   }
@@ -312,6 +392,7 @@ export class BattleScreen {
       {},
       asked || why ? h('span', {}, asked || why) : h('span', {}, `${t.shots} ${view.shots}`),
       ms !== null ? h('span', { class: 'timer' }, formatTime(ms)) : null,
+      on.hint?.used() ? h('span', {}, t.withHints) : null,
     );
     const label = !online ? t.again : online.rematch === 'sent' ? t.rematchSent : t.rematch;
     const again = h('button', { class: 'button primary', onclick: on.again, disabled: online?.rematch === 'sent' || online?.rematch === 'gone' }, label);

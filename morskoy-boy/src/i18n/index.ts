@@ -2,6 +2,7 @@ import { columnOf, rowOf } from '../engine/fleet';
 import type { Language } from '../state/settings';
 
 const ru = {
+  code: 'ru' as 'ru' | 'en',
   title: 'Морской бой',
   tagline: 'Карта и радио',
   continue: 'Продолжить',
@@ -98,6 +99,19 @@ const ru = {
   connecting: 'Соединяемся…',
   noLink: 'Нет связи. Пробуем снова…',
   foeOffline: 'Соперник не в сети. Ждём ещё %',
+  soon: 'скоро',
+  hint: 'Совет',
+  hintAsk: 'Почему?',
+  hintFire: 'Выстрелить',
+  hintLookShip: 'Посмотрите на раненый корабль.',
+  hintLookSea: 'Посмотрите на отмеченную часть моря.',
+  hintWhy: {
+    sure: '%: корабль здесь точно, другого места для него нет.',
+    wounded: '%: здесь раненый корабль продолжается вероятнее всего.',
+    likely: '%: здесь больше всего мест для оставшихся кораблей. Но это не наверняка.',
+  },
+  withHints: 'с советом',
+  adPrivacy: 'Настройки рекламы',
   noServer: 'Онлайн в этой сборке ещё не подключён. С роботом можно играть и без интернета.',
   faults: {
     'no-room': 'Такой комнаты нет. Проверьте код.',
@@ -130,12 +144,14 @@ const ru = {
   helpHit: 'Попали — стреляете ещё раз. Промахнулись — ход соперника.',
   helpSunk: 'Когда корабль потоплен, вода вокруг него отмечается сама.',
   helpWin: 'Побеждает тот, кто первым нашёл весь чужой флот.',
+  helpHint: 'В игре с роботом есть советы. Они видят только то, что видите вы, и считают, где корабль вероятнее. Три бесплатно, дальше по одному за рекламу, если захотите.',
   helpFriend: 'С другом на ход даётся полторы минуты. Если пропадёт связь, место подождёт вас две минуты.',
 };
 
 export type Strings = typeof ru;
 
 const en: Strings = {
+  code: 'en',
   title: 'Sea Battle',
   tagline: 'Chart and radio',
   continue: 'Continue',
@@ -232,6 +248,19 @@ const en: Strings = {
   connecting: 'Connecting…',
   noLink: 'No connection. Trying again…',
   foeOffline: 'Opponent is offline. Waiting % more',
+  soon: 'soon',
+  hint: 'Hint',
+  hintAsk: 'Why?',
+  hintFire: 'Fire here',
+  hintLookShip: 'Look at the damaged ship.',
+  hintLookSea: 'Look at the marked part of the sea.',
+  hintWhy: {
+    sure: '%: a ship is certainly here, there is no other place for it.',
+    wounded: '%: the damaged ship most likely continues here.',
+    likely: '%: most places for the remaining ships cross here. It is not certain.',
+  },
+  withHints: 'with a hint',
+  adPrivacy: 'Ad settings',
   noServer: 'Online play is not connected in this build yet. The robot needs no internet.',
   faults: {
     'no-room': 'There is no such room. Check the code.',
@@ -264,6 +293,7 @@ const en: Strings = {
   helpHit: 'A hit gives you another shot. After a miss it is the opponent’s turn.',
   helpSunk: 'When a ship is sunk, the water around it is marked for you.',
   helpWin: 'The first to find the whole fleet wins.',
+  helpHint: 'Games against the robot have hints. They see only what you see and count where a ship is most likely. Three are free, then one per ad if you choose to watch it.',
   helpFriend: 'With a friend you have a minute and a half per turn. If the connection drops, your seat waits two minutes.',
 };
 

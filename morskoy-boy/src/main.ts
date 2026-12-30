@@ -4,6 +4,7 @@ import { DeviceFeedback } from './platform/feedback';
 import { deviceLifecycle } from './platform/lifecycle';
 import { deviceStore } from './platform/storage';
 import { serverUrl } from './net/address';
+import { AdmobAds } from './platform/admob';
 import { FleetApp } from './ui/app';
 
 /** Метка партии. */
@@ -12,7 +13,7 @@ function randomId(): string {
   return Array.from(parts, (n) => n.toString(36)).join('-');
 }
 
-const Frame = registerPlugin<{ setColor(options: { color: string; dark: boolean }): Promise<void> }>('Frame');
+const Frame = registerPlugin<{ setColor(options: { color: string; dark: boolean }): Promise<void>; ready(): Promise<void> }>('Frame');
 
 /** Полосы под часами и кнопками телефона повторяют цвет оформления, следующая заставка тоже. */
 function setBars(color: string, dark: boolean): void {
@@ -59,6 +60,11 @@ void new FleetApp(document.getElementById('app')!, {
   feedback: new DeviceFeedback(),
   lifecycle: deviceLifecycle,
   clock: () => performance.now(),
+  // AdMob включается только отдельной сборкой. В пробной — подписанное окно без сети, в остальных рекламы нет.
+  admob: import.meta.env.MODE === 'admob' ? new AdmobAds() : null,
+  ready: () => {
+    if (Capacitor.isNativePlatform()) void Frame.ready().catch(() => undefined);
+  },
   createId: randomId,
   setBars,
   server: serverUrl(),

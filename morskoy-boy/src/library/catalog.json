@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogVersion": 6,
+  "catalogVersion": 9,
   "games": [
     {
       "gameId": "g001",
@@ -134,6 +134,44 @@
       "status": "coming_soon",
       "stores": {},
       "trial": "https://drive.google.com/drive/folders/1UXXazG0as1K4OqNRbplzA_uJzlWhdTzr"
+    },
+    {
+      "gameId": "g008",
+      "title": {
+        "ru": "Стрелки",
+        "en": "Arrows"
+      },
+      "description": {
+        "ru": "Нажимайте стрелки, которым ничего не мешает, и освободите всё поле.",
+        "en": "Tap the arrows with nothing in their way and clear the whole board."
+      },
+      "categories": [
+        "logic"
+      ],
+      "icon": "g008-icon.webp",
+      "screenshot": "g008-board.webp",
+      "status": "coming_soon",
+      "stores": {},
+      "trial": "https://drive.google.com/drive/folders/1zwbMVXEGGEY0_ZtxUmMim4E1VrjuIJzi"
+    },
+    {
+      "gameId": "g009",
+      "title": {
+        "ru": "Последний сигнал",
+        "en": "Last Signal"
+      },
+      "description": {
+        "ru": "Соедините станции линиями, заполните поле и оживите старую радиосеть.",
+        "en": "Join the stations, fill the board and bring an old radio network back to life."
+      },
+      "categories": [
+        "logic"
+      ],
+      "icon": "g009-icon.webp",
+      "screenshot": "g009-board.webp",
+      "status": "coming_soon",
+      "stores": {},
+      "trial": "https://drive.google.com/drive/folders/1Vi8r3vWTLjg9Ib7Cxh1Q3C1AOSRABlsx"
     }
   ]
 }

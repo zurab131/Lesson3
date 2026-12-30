@@ -60,6 +60,8 @@ export interface SeaLook {
   latest?: number | null;
   aimed?: number | null;
   sent?: number | null;
+  /** Куда смотреть по совету. */
+  zone?: readonly number[];
 }
 
 /** Одно поле 10×10. По `touch` понятно, нажимают ли его клетки. */
@@ -95,7 +97,7 @@ export class Sea {
     );
   }
 
-  render({ marks, ships, latest = null, aimed = null, sent = null }: SeaLook, fresh: boolean): void {
+  render({ marks, ships, latest = null, aimed = null, sent = null, zone = [] }: SeaLook, fresh: boolean): void {
     this.fleet.textContent = '';
     for (const { ship, style } of ships) this.fleet.append(shipShape(ship, style));
     this.cells.forEach((element, cell) => {
@@ -112,6 +114,7 @@ export class Sea {
         cell === latest ? 'latest' : '',
         cell === aimed ? 'aimed' : '',
         cell === sent ? 'sent' : '',
+        zone.includes(cell) ? 'zone' : '',
         isNew && fresh && mark !== Mark.UNKNOWN ? 'fresh' : '',
       ].filter(Boolean).join(' ');
     });

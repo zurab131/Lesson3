@@ -16,7 +16,7 @@ const released = () => {
 
 test('каталог верен, все игры на месте, картинки лежат рядом', () => {
   expect(catalogErrors(catalog)).toEqual([]);
-  expect(catalog.games.map((g) => g.gameId)).toEqual(['g001', 'g002', 'g003', 'g004', 'g005', 'g006', 'g007']);
+  expect(catalog.games.map((g) => g.gameId)).toEqual(['g001', 'g002', 'g003', 'g004', 'g005', 'g006', 'g007', 'g008', 'g009']);
   for (const g of catalog.games) for (const f of [g.icon, g.screenshot]) expect(existsSync(`src/library/assets/${f}`), f).toBe(true);
 });
 
@@ -25,14 +25,14 @@ test('ни одна игра не выдаётся за вышедшую, пок
 });
 
 test('пробная сборка даёт скачать невышедшие, обычная показывает только себя и вышедшие', () => {
-  expect(shelf(catalog, 'g001', 'android', true).map((c) => c.state)).toEqual(['here', 'trial', 'trial', 'trial', 'trial', 'trial', 'trial']);
-  expect(shelf(catalog, 'g005', 'android', true).map((c) => c.state)).toEqual(['trial', 'trial', 'trial', 'trial', 'here', 'trial', 'trial']);
+  expect(shelf(catalog, 'g001', 'android', true).map((c) => c.state)).toEqual(['here', 'trial', 'trial', 'trial', 'trial', 'trial', 'trial', 'trial', 'trial']);
+  expect(shelf(catalog, 'g005', 'android', true).map((c) => c.state)).toEqual(['trial', 'trial', 'trial', 'trial', 'here', 'trial', 'trial', 'trial', 'trial']);
   expect(shelf(released(), 'g001', 'android', false).map((c) => [c.game.gameId, c.state, c.url])).toEqual([
     ['g001', 'here', undefined], ['g002', 'store', PLAY],
   ]);
   expect(shelf(released(), 'g001', 'android', true)[1]!.state).toBe('store');
   // APK не ставится на iPhone, а в магазинной сборке пробных ссылок не бывает.
-  expect(shelf(catalog, 'g001', 'ios', true).map((c) => c.state)).toEqual(['here', 'soon', 'soon', 'soon', 'soon', 'soon', 'soon']);
+  expect(shelf(catalog, 'g001', 'ios', true).map((c) => c.state)).toEqual(['here', 'soon', 'soon', 'soon', 'soon', 'soon', 'soon', 'soon', 'soon']);
   expect(shelf(catalog, 'g001', 'android', false).map((c) => c.state)).toEqual(['here']);
   const without = copy();
   delete without.games[3]!.trial;

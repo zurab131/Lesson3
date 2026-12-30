@@ -1,4 +1,7 @@
 import { homeScene } from '../art/cabin';
+import { chooseAds, RewardedAds, TEST_OUTCOMES, testAds, type TestOutcome } from '../canon/ads';
+import { canonTexts, type CanonStrings } from '../canon/texts';
+import { findHint, type ShotHint } from '../engine/hint';
 import { randomFleet, type Fleet } from '../engine/fleet';
 import { Mark } from '../engine/match';
 import { createRandom } from '../engine/prng';
@@ -10,6 +13,7 @@ import { libraryIcons, libraryView } from '../library/view';
 import { inviteLink } from '../net/address';
 import { OnlineRoom, type Ticket, type Wish } from '../net/client';
 import { CODE_LENGTH, isCode, type Fault, type RoomState } from '../net/protocol';
+import type { AdmobAds } from '../platform/admob';
 import type { Cue, Feedback } from '../platform/feedback';
 import type { Lifecycle } from '../platform/lifecycle';
 import { QueuedWriter, type KeyValueStore } from '../platform/storage';
@@ -31,6 +35,10 @@ export interface AppPlatform {
   feedback: Feedback;
   lifecycle: Lifecycle;
   clock: Clock;
+  /** `null` — пробное окно вместо ролика: без сети, на экране так и написано. */
+  admob: AdmobAds | null;
+  /** Первый экран нарисован: знак запуска Android можно убрать. */
+  ready(): void;
   createId(): string;
   setBars(color: string, dark: boolean): void;
   /** Адрес сервера комнат или `null`, если онлайна в этой сборке нет. */
@@ -43,7 +51,6 @@ export interface AppPlatform {
 type Toggle = 'sound' | 'vibration' | 'showTimer' | 'aim' | 'reduceMotion';
 type Screen = 'home' | 'tiers' | 'library' | 'setup' | 'battle' | 'lobby' | 'room';
 
-/** Номер этой игры в каталоге серии. */
 /** Что общая витрина знает об этой сборке. В магазинной сборке testBuild станет false. */
 const SHELF = { catalog: catalog as Catalog, current: 'g005', store: 'android', testBuild: true } as const;
 /** Робот отвечает не сразу: за его выстрелом можно уследить. */
@@ -63,8 +70,14 @@ interface Friend {
   closed: boolean;
 }
 
+/** Эта сборка пробная: ролик в ней заменяет подписанное окно. */
+export const TEST_BUILD = SHELF.testBuild;
+
 export class FleetApp {
   private readonly writer: QueuedWriter;
+  private readonly ads: RewardedAds;
+  /** Ход, для которого совет уже дан: посмотреть его ещё раз ничего не стоит. */
+  private hinted = '';
   private readonly systemCalm = window.matchMedia('(prefers-reduced-motion: reduce)');
   private settings: Settings = parseSettings(null);
   private stats: Stats = parseStats(null);
@@ -84,6 +97,7 @@ export class FleetApp {
 
   constructor(private readonly root: HTMLElement, private readonly platform: AppPlatform) {
     this.writer = new QueuedWriter(platform.store);
+    this.ads = new RewardedAds(platform.admob ?? chooseAds(TEST_BUILD, testAds((_, answer) => this.openTestAd(answer))));
   }
 
   async start(): Promise<void> {
@@ -106,6 +120,7 @@ export class FleetApp {
     this.systemCalm.addEventListener('change', () => this.applyLook());
     showSplash(this.text.title, this.settings.theme === 'dark', this.isCalm);
     this.showHome();
+    window.requestAnimationFrame(() => window.requestAnimationFrame(() => this.platform.ready()));
     const { invited } = this.platform;
     if (isCode(invited)) this.connect(this.ticket?.code === invited ? { t: 'resume', ticket: this.ticket } : { t: 'join', code: invited });
   }
@@ -128,6 +143,9 @@ export class FleetApp {
 
   private get text(): Strings {
     return dictionaries[this.language];
+  }
+  private get canon(): CanonStrings {
+    return canonTexts[this.language];
   }
   private get language(): 'ru' | 'en' {
     return resolveLanguage(this.settings.language, navigator.languages);
@@ -202,7 +220,7 @@ export class FleetApp {
         this.ticket ? button(t.backToFriend, () => this.connect({ t: 'resume', ticket: this.ticket! }), '', 'primary') : null,
         this.canContinue ? button(t.continue, () => this.resumeDuel(), t.tiers[this.duel!.level], main === 'continue' ? 'primary' : '') : null,
         button(t.robot, () => this.showTiers(), '', main === 'robot' ? 'primary' : ''),
-        this.ticket ? null : button(t.friend, () => this.showLobby()),
+        this.ticket ? null : button(t.friend, () => this.showLobby(), this.platform.server ? '' : t.soon),
         h('button', { class: 'button shelf-button', onclick: () => this.showLibrary() }, libraryIcons(SHELF), t.library),
         h('div', { class: 'menu-row' }, button(t.settings, () => this.openSettings(), '', 'quiet'), button(t.help, () => this.openHelp(), '', 'quiet')),
       ),
@@ -313,6 +331,7 @@ export class FleetApp {
       again: () => this.showSetup(duel.level),
       home: () => this.leaveDuel(),
       time: () => duel.elapsedMs,
+      hint: { left: () => duel.hintsLeft, used: () => !duel.isClean, ask: () => this.takeHint(duel) },
     });
     this.show('battle', screen.element);
     this.battle = screen;
@@ -323,10 +342,88 @@ export class FleetApp {
   private readonly duelChanged = (): void => {
     const duel = this.duel!;
     const { view } = duel;
-    if (view.winner) this.saveStats(recordRobot(this.stats, duel.level, view.winner === 'me', view.shots));
+    if (view.winner) this.saveStats(recordRobot(this.stats, duel.level, view.winner === 'me', duel.isClean ? view.shots : null));
     this.saveGame();
     this.battle?.update(view);
   };
+
+  // Советы и добровольная реклама. Только в партии с роботом.
+
+  private takeHint(duel: Duel): ShotHint | null {
+    const { foeMarks, shots } = duel.view;
+    const hint = findHint(foeMarks);
+    if (!hint) return null;
+    const move = `${duel.id}-${shots}`;
+    if (this.hinted !== move) {
+      if (!duel.useHint()) {
+        this.openHintOffer();
+        return null;
+      }
+      this.hinted = move;
+      this.saveGame();
+    }
+    return hint;
+  }
+
+  /** Советы кончились: партия стоит, пока игрок решает. */
+  private openHintOffer(note = ''): void {
+    const { duel, battle, canon } = this;
+    if (!duel || !battle) return;
+    duel.pause();
+    battle.cover(true);
+    this.saveGame();
+    this.openSheet(
+      canon.noHints,
+      () => this.closePause(),
+      h('p', { class: 'hint', role: 'status' }, note || canon.noHintsText),
+      h(
+        'div',
+        { class: 'menu' },
+        h('button', { class: 'button primary', onclick: () => void this.watchAd() }, icon('film'), h('span', {}, canon.hintForAd)),
+        h('button', { class: 'button', onclick: () => this.closePause() }, canon.noHint),
+      ),
+    );
+  }
+
+  private async watchAd(): Promise<void> {
+    const { duel, battle, canon } = this;
+    if (!duel || !battle) return;
+    // Номер просьбы записывается вместе с партией только по награде, поэтому дважды она не начислится.
+    const id = this.platform.createId();
+    const answer = this.ads.request('extra_hint', () => {
+      if (this.duel === duel && !duel.isFinished && duel.grantHint(id)) this.saveGame();
+    });
+    if (this.ads.state === 'loading') {
+      const stop = () => this.ads.stopWaiting();
+      this.openSheet(canon.adLoading, stop, h('p', { class: 'hint' }, canon.adLoadingText), h('div', { class: 'menu' }, h('button', { class: 'button', onclick: stop }, canon.dontWait)));
+    }
+    const result = await answer;
+    // Пока ждали, игрок мог уйти: чужой экран не трогаем.
+    if (result === 'busy' || this.battle !== battle || this.duel !== duel) return;
+    if (result === 'rewarded') {
+      this.closePause();
+      battle.askHint();
+    } else this.openHintOffer(result === 'cancelled' ? '' : canon.noAdHint);
+  }
+
+  /** Пробное окно вместо ролика: каждый исход можно выбрать. */
+  private openTestAd(answer: (outcome: TestOutcome) => void): void {
+    const { canon } = this;
+    const names: Record<TestOutcome, string> = {
+      rewarded: canon.testRewarded,
+      closed: canon.testClosed,
+      noFill: canon.testNoFill,
+      offline: canon.testOffline,
+      failed: canon.testFailed,
+      slow: canon.testSlow,
+    };
+    this.openSheet(
+      canon.testTitle,
+      () => answer('closed'),
+      h('p', { class: 'hint' }, canon.testText),
+      h('div', { class: 'menu' }, ...TEST_OUTCOMES.map((outcome) => h('button', { class: outcome === 'rewarded' ? 'button primary' : 'button', onclick: () => answer(outcome) }, names[outcome]))),
+    );
+  }
 
   private leaveDuel(): void {
     this.duel?.pause();
@@ -679,6 +776,7 @@ export class FleetApp {
         choice('theme', t.theme, THEMES.map((v) => [v, t.themes[v]] as const)),
         choice('language', t.language, [['auto', t.languageAuto], ['ru', 'Русский'], ['en', 'English']]),
       ),
+      this.platform.admob ? h('button', { class: 'button quiet', onclick: () => this.platform.admob!.privacy() }, t.adPrivacy) : null,
       h('button', { class: 'button primary', onclick: back }, t.close),
     );
   }
@@ -726,6 +824,7 @@ export class FleetApp {
         line(markPicture(Mark.HIT), t.helpHit),
         line(markPicture(Mark.SUNK), t.helpSunk),
         line(icon('ship'), t.helpWin),
+        line(icon('bulb'), t.helpHint),
         line(icon('share'), t.helpFriend),
       ),
       h('button', { class: 'button primary', onclick: () => this.dismissSheet() }, t.close),

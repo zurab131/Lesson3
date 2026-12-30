@@ -217,3 +217,61 @@ describe('уборка', () => {
     expect(rooms.size).toBe(1);
   });
 });
+
+describe('перезапуск сервера', () => {
+  const restart = () => {
+    const text = rooms.dump();
+    now += 500_000;
+    const random = createRandom('second');
+    rooms = new Rooms({ now: () => now, random: (limit) => random() % limit, token: () => `token-${count++}` });
+    rooms.load(text);
+    return text;
+  };
+
+  it('партия продолжается с того же места, простой никому не засчитан', () => {
+    const { me, foe, target } = battle();
+    me.fire(cellsOf(target[0]!)[0]!);
+    wait(10_000);
+    const [before, foeBefore] = [me.state, foe.state];
+    const seats = [me.seat, foe.seat];
+    restart();
+    const [a, b] = seats.map(({ code, token }) => new Player().say({ t: 'resume', p: PROTOCOL, code, token })) as [Player, Player];
+    expect(a.state.view).toEqual(before.view);
+    expect(b.state.view).toEqual(foeBefore.view);
+    expect(a.state).toMatchObject({ phase: 'battle', turnMs: TURN_MS - 10_000, graceMs: null, foe: { online: true } });
+    a.fire(cellsOf(target[0]!)[1]!);
+    expect(a.state.view!.shots).toBe(2);
+    // Чужая метка в комнату по-прежнему не пускает.
+    expect(new Player().say({ t: 'resume', p: PROTOCOL, code: a.seat.code, token: 'x' }).faults).toEqual(['no-room']);
+  });
+
+  it('кто не вернулся после перезапуска, проигрывает через две минуты', () => {
+    const { me } = battle();
+    const { code, token } = me.seat;
+    restart();
+    const a = new Player().say({ t: 'resume', p: PROTOCOL, code, token });
+    wait(OFFLINE_MS + 1);
+    expect(a.state).toMatchObject({ phase: 'over', reason: 'offline', view: { winner: 'me' } });
+  });
+
+  it('в записи нет ничего лишнего, испорченная запись не роняет сервер и не создаёт комнат', () => {
+    battle();
+    const text = restart();
+    const [room] = JSON.parse(text).rooms;
+    expect(Object.keys(room).sort()).toEqual(['age', 'code', 'first', 'match', 'reason', 'seats', 'turnAge', 'v', 'winner']);
+    expect(Object.keys(room.seats[0]).sort()).toEqual(['fleet', 'gone', 'passes', 'rematch', 'token']);
+    expect(text).not.toContain('ip');
+    const fresh = () => new Rooms({ now: () => 0, random: () => 0, token: () => 't' });
+    const broken = [{ code: 'x' }, { seats: [] }, { seats: [null, null] }, { first: 2 }, { match: { first: 0, moves: [999] } }, { match: { first: 0, moves: [0, 0, 0] } }, { winner: 5 }, { turnAge: -1 }, { v: null }];
+    for (const part of broken) {
+      const target = fresh();
+      target.load(JSON.stringify({ v: 1, rooms: [{ ...room, ...part }] }));
+      expect(target.size, JSON.stringify(part)).toBe(0);
+    }
+    for (const junk of ['', '{', 'null', '[]', '{"v":2,"rooms":[]}', '{"v":1,"rooms":[null,1,"x",[]]}']) {
+      const target = fresh();
+      target.load(junk);
+      expect(target.size).toBe(0);
+    }
+  });
+});

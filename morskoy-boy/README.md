@@ -24,7 +24,8 @@ npm start
 | `npm test` | Проверка правил, робота, сервера комнат и сохранений |
 | `npm run test:e2e -- --trace off` | Проверка в браузере, онлайн — двумя игроками через настоящий сервер |
 | `npm run lint`, `npm run typecheck` | Проверка кода |
-| `npm run android:apk` | Пробный APK в `release/`. Нужны Node.js 24, Java 21, Android SDK 37 и ключ `android/debug.keystore` |
+| `npm run canon` | Проверка общего канона серии |
+| `npm run android:apk` | Пробный APK. Пока владелец не решил спорные статьи, нужен ключ: `npm run android:apk -- --pending`. С тестовой рекламой Google: `-- ads --pending`. APK в `release/`. Нужны Node.js 24, Java 21, Android SDK 37 и ключ `android/debug.keystore` |
 
 ## Онлайн в приложении для Android
 
@@ -34,6 +35,8 @@ npm start
 VITE_SERVER_URL=wss://адрес-сервера/ws npm run android:apk
 ```
 
+Для такой сборки верните доступ в интернет: уберите запрет из `android/app/src/offline/AndroidManifest.xml`. Общий канон спросит решение владельца с датой (`internet` в `canon.json`).
+
 Нужен именно `wss://`: незащищённый `ws://` Android не пропустит. Без адреса приложение честно пишет, что онлайн ещё не подключён, а партия с роботом работает.
 
 ## Настройки сервера
@@ -42,9 +45,10 @@ VITE_SERVER_URL=wss://адрес-сервера/ws npm run android:apk
 |---|---|---|
 | `PORT` | Порт | 8787 |
 | `STATIC_DIR` | Папка с собранной игрой | `dist` |
+| `STATE_FILE` | Файл для незаконченных партий, чтобы перезапуск их не обрывал | не задан |
 | `TRUST_PROXY=1` | Включать только за своим прокси: адрес игрока берётся из `X-Forwarded-For` | выключено |
 
-Комнаты хранятся в памяти одного процесса. После перезапуска сервера открытые партии пропадают.
+Комнаты живут в памяти одного процесса. Без `STATE_FILE` после перезапуска сервера открытые партии пропадают.
 
 ## Где что лежит
 
@@ -52,5 +56,6 @@ VITE_SERVER_URL=wss://адрес-сервера/ws npm run android:apk
 - `src/net` — разговор телефона с сервером. `server` — комнаты и сам сервер.
 - `src/state` — партия с роботом, сохранение, победы, настройки.
 - `src/ui`, `src/art` — экраны и рисунки.
+- `src/canon` — общий канон серии: советы, реклама, слова на кнопках, проверки. Внутри игры не меняется.
 - `src/library` — витрина «Наши игры», одна на всю серию. Менять её только вместе во всех играх: [правила](src/library/README.md).
 - `docs` — [решения](docs/DECISIONS.md), [онлайн](docs/ONLINE.md), [что проверено](docs/TEST_REPORT.md), [проверка на телефоне](docs/PHONE_CHECKLIST.md), [лицензии](docs/ASSETS_LICENSES.md), [что дальше](docs/CHECKPOINT.md).

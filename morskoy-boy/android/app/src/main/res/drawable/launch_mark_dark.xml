@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Тот же знак, что на системной заставке: переход между ними не виден. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/splash_dark" />
+    <item android:drawable="@drawable/splash_mark_dark" android:gravity="center" />
+</layer-list>

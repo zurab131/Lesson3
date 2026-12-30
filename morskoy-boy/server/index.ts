@@ -1,6 +1,7 @@
 // Сервер игры: раздаёт саму игру из dist/ и ведёт комнаты по адресу /ws.
 // Запуск: npm start. Порт — переменная PORT, по умолчанию 8787.
 import { randomBytes, randomInt } from 'node:crypto';
+import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage } from 'node:http';
 import { extname, resolve, sep } from 'node:path';
@@ -27,6 +28,29 @@ const TYPES: Record<string, string> = {
 };
 
 const rooms = new Rooms({ now: () => performance.now(), random: (limit) => randomInt(limit), token: () => randomBytes(16).toString('hex') });
+
+/** Файл для незаконченных партий. Без него перезапуск сервера их обрывает. */
+const STATE_FILE = process.env.STATE_FILE ?? '';
+let written = 0;
+function saveRooms(): void {
+  if (!STATE_FILE) return;
+  const { changes } = rooms;
+  try {
+    // Сначала рядом, потом на место: обрыв посреди записи не портит прежнюю. В файле расстановки, поэтому он только для сервера.
+    writeFileSync(`${STATE_FILE}.new`, rooms.dump(), { mode: 0o600 });
+    renameSync(`${STATE_FILE}.new`, STATE_FILE);
+    written = changes;
+  } catch (error) {
+    console.error('Не удалось сохранить партии', error);
+  }
+}
+if (STATE_FILE) {
+  try {
+    rooms.load(readFileSync(STATE_FILE, 'utf8'));
+  } catch {
+    // Первый запуск: файла ещё нет.
+  }
+}
 
 const web = createServer(async (request, response) => {
   const end = (status: number, body: string | Buffer = '', type = '.txt', cache = 'no-cache') => {
@@ -98,6 +122,14 @@ setInterval(() => {
   const now = performance.now();
   for (const [socket, at] of lastSeen) if (now - at > SILENCE_MS) socket.terminate();
   rooms.tick();
+  if (rooms.changes !== written) saveRooms();
 }, 1000);
+
+for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+  process.on(signal, () => {
+    saveRooms();
+    process.exit(0);
+  });
+}
 
 web.listen(PORT, () => console.log(`Морской бой: http://localhost:${PORT}`));

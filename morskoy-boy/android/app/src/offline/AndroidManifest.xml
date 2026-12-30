@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Сервера для игры с другом пока нет, поэтому сеть не нужна. Capacitor добавляет разрешение сам.
+         Когда сервер появится, эту строку убрать. -->
+    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+</manifest>
