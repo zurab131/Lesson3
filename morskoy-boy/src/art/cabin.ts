@@ -84,7 +84,7 @@ export function homeScene(theme: EffectTheme, width: number, height: number, top
   scene.setAttribute('aria-hidden', 'true');
   scene.style.height = `${height}px`;
   const scale = Math.min(1.25, Math.max(0.6, (bottom - top) / 210), width / 330);
-  scene.append(theme === 'light' ? pixelHome(width, height, bottom, scale) : softHome(theme, width, height, bottom, scale));
+  scene.append(theme === 'light' ? pixelHome(width, height, top, bottom, scale) : softHome(theme, width, height, bottom, scale));
   const boat = document.createElement('div');
   boat.className = 'talisman';
   boat.innerHTML = boatSvg(theme);
@@ -254,7 +254,7 @@ function chart(p: Clay, x: number, shelf: number, s: number, look: SoftLook): vo
 
 const INK = { K: '#23384a', S: '#cfe3e4', G: '#a3c3c6', P: '#fbf5e6', B: '#b98a4a', L: '#c08a56', M: '#7d5230', R: '#b5452f', D: '#7f2d1e', Y: '#f2c766', W: '#fffaf0' };
 
-function pixelHome(width: number, height: number, shelf: number, scale: number): HTMLCanvasElement {
+function pixelHome(width: number, height: number, free: number, shelf: number, scale: number): HTMLCanvasElement {
   const p = new Paint(Math.ceil(width / PIXEL), Math.ceil(height / PIXEL), 'cabin');
   p.canvas.className = 'scene pixels';
   const middle = Math.round(p.width / 2);
@@ -262,8 +262,8 @@ function pixelHome(width: number, height: number, shelf: number, scale: number):
   paper(p, y);
   const side = Math.min(middle - 15, 43);
 
-  // Иллюминатор.
-  const [px, py] = [Math.max(20, middle - side + 1), y - 42];
+  // Иллюминатор: на низком экране опускается, чтобы не лезть под название.
+  const [px, py] = [Math.max(20, middle - side + 1), Math.min(y - 30, Math.max(y - 42, Math.ceil(free / PIXEL) + 18))];
   p.disc(px, py, 17, INK.M);
   p.disc(px, py, 16, INK.B);
   p.disc(px, py, 13, '#a9cfe6');

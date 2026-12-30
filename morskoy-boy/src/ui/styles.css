@@ -285,7 +285,7 @@ h2:focus-visible { outline: none; }
 .hero h1 { font-size: min(3.25rem, 14.5vw); line-height: 1.05; letter-spacing: -0.02em; }
 .hero p { margin-top: 4px; font-size: 1.1875rem; font-weight: 600; color: var(--quiet); }
 /* Рисунок отдаёт место кнопкам: на невысоком телефоне меню видно целиком. */
-.land { flex: 1 0 clamp(64px, calc(100vh - 37rem - 40px), 236px); max-height: 300px; width: 100%; }
+.land { flex: 1 0 clamp(64px, calc(100vh - 35rem - 40px), 236px); max-height: 300px; width: 100%; }
 .cover .menu { max-width: 400px; margin-top: 18px; }
 [data-theme='contrast'] .land { flex: 0 0 40px; }
 .notice {
@@ -867,6 +867,8 @@ h2:focus-visible { outline: none; }
 @media (max-height: 700px) {
   .cover { padding-top: calc(16px + env(safe-area-inset-top, 0px)); padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
   .hero h1 { font-size: min(2.5rem, 12vw); }
+}
+@media (max-height: 800px) {
   .cover .menu { --gap: 8px; margin-top: 10px; }
   .cover .button { min-height: 52px; }
 }
