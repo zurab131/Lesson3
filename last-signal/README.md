@@ -6,4 +6,4 @@
 - `node tools/build-apk.mjs` — приёмочный APK, только при выполненном каноне; `--before-acceptance` — сборка для проверки; `--admob` — с тестовой рекламой Google. Нужны Node 24, JDK 21, Android SDK 37.
 - Подпись: `android/debug.keystore`, в Git её нет.
 
-[Решения](DECISIONS.md) · [Матрица канона](docs/CANON_MATRIX.md) · [Отчёт о тестах](docs/TEST_REPORT.md) · [Похожие игры](docs/COMPETITORS.md) · [Ролики](docs/CLIPS.md) · [Лицензии](docs/ASSETS_LICENSES.md) · [Черновик сигнала](docs/SIGNAL_CATALOG_9.md)
+[Решения](DECISIONS.md) · [Матрица канона](docs/CANON_MATRIX.md) · [Отчёт о тестах](docs/TEST_REPORT.md) · [Похожие игры](docs/COMPETITORS.md) · [Сравнение с серией](docs/SERIES_COMPARISON.md) · [Ролики](docs/CLIPS.md) · [Лицензии](docs/ASSETS_LICENSES.md) · [Черновик сигнала](docs/SIGNAL_CATALOG_9.md)
