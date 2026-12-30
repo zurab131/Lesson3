@@ -29,6 +29,8 @@ export interface BattleHandlers {
     /** `null` — совета сейчас нет: игра сама предложит рекламу. */
     ask(): ShotHint | null;
   };
+  /** Новые медали, их показывает итог. */
+  news?(): readonly string[];
   /** Что показать в строке времени, мс. */
   time(): number | null;
 }
@@ -393,6 +395,7 @@ export class BattleScreen {
       asked || why ? h('span', {}, asked || why) : h('span', {}, `${t.shots} ${view.shots}`),
       ms !== null ? h('span', { class: 'timer' }, formatTime(ms)) : null,
       on.hint?.used() ? h('span', {}, t.withHints) : null,
+      ...(on.news?.() ?? []).slice(0, 1).map((line) => h('span', {}, line)),
     );
     const label = !online ? t.again : online.rematch === 'sent' ? t.rematchSent : t.rematch;
     const again = h('button', { class: 'button primary', onclick: on.again, disabled: online?.rematch === 'sent' || online?.rematch === 'gone' }, label);

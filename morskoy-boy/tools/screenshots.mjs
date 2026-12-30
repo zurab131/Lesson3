@@ -70,7 +70,7 @@ async function robot(theme, options = {}, tag = theme) {
 
 async function friends() {
   const [a, b] = await Promise.all([phone('soft'), phone('dark')]);
-  await a.page.getByRole('button', { name: 'Играть с другом' }).tap();
+  await a.page.getByRole('button', { name: 'С другом' }).tap();
   await a.shot('online-1-lobby');
   await a.page.getByRole('button', { name: 'Создать комнату' }).tap();
   await a.shot('online-2-code');

@@ -36,53 +36,62 @@ export function shipPicture(size: number, gone = false): SVGSVGElement {
   return svg;
 }
 
-const SHAPES: Record<Mark, string> = {
+/** Отметка игрока «здесь вода»: её знает только экран, в правилах её нет. */
+export const NOTE = 5;
+export type Shown = Mark | typeof NOTE;
+
+const SHAPES: Record<Shown, string> = {
   [Mark.UNKNOWN]: '',
   [Mark.MISS]: '<circle class="ring" cx="12" cy="12" r="7"/><circle class="drop" cx="12" cy="12" r="3.2"/>',
   [Mark.HIT]: '<circle class="burst" cx="12" cy="12" r="9.4"/><path class="cross" d="M8.4 8.4L15.6 15.6M15.6 8.4L8.4 15.6"/>',
   [Mark.SUNK]: '<path class="cross" d="M7.4 7.4L16.6 16.6M16.6 7.4L7.4 16.6"/>',
   [Mark.CLEAR]: '<circle class="drop" cx="12" cy="12" r="1.8"/>',
+  [NOTE]: '<path class="wave" d="M4.5 10q2.5-3 5 0t5 0t5 0M4.5 15q2.5-3 5 0t5 0t5 0"/>',
 };
-const NAMES: Record<Mark, string> = { 0: '', 1: 'miss', 2: 'hit', 3: 'sunk', 4: 'clear' };
+const NAMES: Record<Shown, string> = { 0: '', 1: 'miss', 2: 'hit', 3: 'sunk', 4: 'clear', 5: 'note' };
 
-function markShape(mark: Mark): SVGSVGElement {
+function markShape(mark: Shown): SVGSVGElement {
   const svg = document.createElementNS(SVG, 'svg');
   svg.setAttribute('viewBox', '0 0 24 24');
   svg.setAttribute('aria-hidden', 'true');
   svg.innerHTML = SHAPES[mark];
   return svg;
 }
-export const markPicture = (mark: Mark): HTMLElement => h('span', { class: `cell ${NAMES[mark]}` }, markShape(mark));
+export const markPicture = (mark: Shown): HTMLElement => h('span', { class: `cell ${NAMES[mark]}` }, markShape(mark));
 
 export interface SeaLook {
-  marks: readonly Mark[];
+  marks: readonly Shown[];
   ships: readonly { ship: Ship; style?: ShipStyle }[];
   latest?: number | null;
   aimed?: number | null;
+  /** О каких клетках говорит совет. */
+  targets?: readonly number[];
   sent?: number | null;
   /** Куда смотреть по совету. */
   zone?: readonly number[];
 }
 
-/** Одно поле 10×10. По `touch` понятно, нажимают ли его клетки. */
+/** Одно поле. По `touch` понятно, нажимают ли его клетки. Меньшее поле занимает левый верхний угол обычного. */
 export class Sea {
   readonly element: HTMLElement;
   readonly waters: HTMLElement;
   private readonly fleet = document.createElementNS(SVG, 'svg');
   private readonly cells: HTMLElement[] = [];
-  private readonly drawn: Mark[] = new Array<Mark>(CELLS).fill(Mark.UNKNOWN);
+  private readonly drawn: Shown[] = new Array<Shown>(CELLS).fill(Mark.UNKNOWN);
+  private readonly numbers: HTMLElement[] = [];
 
-  constructor(private readonly text: Strings, name: string, touch: boolean, scale: boolean) {
-    this.fleet.setAttribute('viewBox', '0 0 10 10');
+  constructor(private readonly text: Strings, name: string, touch: boolean, scale: boolean, private readonly size = SIZE) {
+    this.fleet.setAttribute('viewBox', `0 0 ${size} ${size}`);
     this.fleet.setAttribute('class', 'fleet');
     this.fleet.setAttribute('aria-hidden', 'true');
     this.waters = h('div', { class: 'waters', role: touch ? 'group' : 'img', 'aria-label': name });
     this.waters.append(this.fleet);
     for (let cell = 0; cell < CELLS; cell++) {
+      if (cell % SIZE >= size || cell >= size * SIZE) continue;
       const element = touch ? h('button', { type: 'button', 'data-cell': cell, class: 'cell' }) : h('i', { 'data-cell': cell, class: 'cell' });
       // С клавиатуры на поле попадают один раз, дальше ходят стрелками.
       if (touch) element.tabIndex = cell === 0 ? 0 : -1;
-      this.cells.push(element);
+      this.cells[cell] = element;
       this.waters.append(element);
     }
     if (touch) this.waters.addEventListener('keydown', (event) => this.walk(event));
@@ -95,9 +104,27 @@ export class Sea {
       scale ? labels(Array.from({ length: SIZE }, (_, i) => String(i + 1)), 'sea-numbers') : null,
       this.waters,
     );
+    this.element.style.setProperty('--size', String(size));
   }
 
-  render({ marks, ships, latest = null, aimed = null, sent = null, zone = [] }: SeaLook, fresh: boolean): void {
+  /** Вместо имён клеток у краёв стоят числа: сколько клеток кораблей в столбце и ряду. */
+  showCounts(columns: readonly (number | null)[], rows: readonly (number | null)[], full: (line: number) => boolean, bright: number | null): void {
+    if (!this.numbers.length) {
+      const strip = (length: number, className: string) => {
+        const spans = Array.from({ length }, () => h('span', {}));
+        this.element.append(h('div', { class: `sea-scale counts ${className}`, 'aria-hidden': 'true' }, ...spans));
+        return spans;
+      };
+      this.numbers.push(...strip(rows.length, 'sea-numbers'), ...strip(columns.length, 'sea-letters'));
+    }
+    [...rows, ...columns].forEach((count, line) => {
+      const element = this.numbers[line]!;
+      element.textContent = count === null ? '?' : String(count);
+      element.className = [count === null ? 'unknown' : full(line) ? 'full' : '', line === bright ? 'bright' : ''].filter(Boolean).join(' ');
+    });
+  }
+
+  render({ marks, ships, latest = null, aimed = null, sent = null, targets = [], zone = [] }: SeaLook, fresh: boolean): void {
     this.fleet.textContent = '';
     for (const { ship, style } of ships) this.fleet.append(shipShape(ship, style));
     this.cells.forEach((element, cell) => {
@@ -112,7 +139,7 @@ export class Sea {
         'cell',
         NAMES[mark],
         cell === latest ? 'latest' : '',
-        cell === aimed ? 'aimed' : '',
+        cell === aimed || targets.includes(cell) ? 'aimed' : '',
         cell === sent ? 'sent' : '',
         zone.includes(cell) ? 'zone' : '',
         isNew && fresh && mark !== Mark.UNKNOWN ? 'fresh' : '',
@@ -140,7 +167,7 @@ export class Sea {
   /** Клетка под точкой экрана. Может оказаться за краем поля. */
   at(x: number, y: number): { row: number; column: number } {
     const box = this.waters.getBoundingClientRect();
-    return { row: Math.floor(((y - box.top) / box.height) * SIZE), column: Math.floor(((x - box.left) / box.width) * SIZE) };
+    return { row: Math.floor(((y - box.top) / box.height) * this.size), column: Math.floor(((x - box.left) / box.width) * this.size) };
   }
 
   /** Середина клетки относительно указанного предка. */
@@ -156,7 +183,7 @@ export class Sea {
     if (!step || from < 0) return;
     event.preventDefault();
     const to = from + step;
-    if (to < 0 || to >= CELLS || (Math.abs(step) === 1 && Math.floor(to / SIZE) !== Math.floor(from / SIZE))) return;
+    if (!this.cells[to] || (Math.abs(step) === 1 && Math.floor(to / SIZE) !== Math.floor(from / SIZE))) return;
     this.cells[from]!.tabIndex = -1;
     this.cells[to]!.tabIndex = 0;
     this.cells[to]!.focus({ preventScroll: true });

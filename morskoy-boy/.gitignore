@@ -11,3 +11,4 @@ playwright-report/
 .env*
 dist-server/
 docs/screenshots/*.mp4
+dist-tools/

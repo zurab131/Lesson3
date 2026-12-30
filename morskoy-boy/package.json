@@ -1,6 +1,6 @@
 {
   "name": "morskoy-boy-g005",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "scripts": {
     "test": "vitest run",
     "dev": "vite",
@@ -10,6 +10,7 @@
     "lint": "oxlint src server tests",
     "typecheck": "tsc",
     "build": "tsc && vite build",
+    "levels": "rolldown tools/make-levels.ts -p node -f esm -o dist-tools/make-levels.js && node dist-tools/make-levels.js src/levels/data.ts",
     "android:sync": "npm run build && cap sync android",
     "android:apk": "node tools/build-apk.mjs",
     "canon": "node src/canon/check.mjs"

@@ -1,12 +1,12 @@
-import { homeScene } from '../art/cabin';
-import { chooseAds, RewardedAds, TEST_OUTCOMES, testAds, type TestOutcome } from '../canon/ads';
+import { homeScene, wall } from '../art/cabin';
+import { chooseAds, RewardedAds, TEST_OUTCOMES, testAds, type Placement, type TestOutcome } from '../canon/ads';
 import { canonTexts, type CanonStrings } from '../canon/texts';
 import { findHint, type ShotHint } from '../engine/hint';
 import { randomFleet, type Fleet } from '../engine/fleet';
 import { Mark } from '../engine/match';
 import { createRandom } from '../engine/prng';
 import { LEVELS, type Level } from '../engine/robot';
-import { dictionaries, fill, formatTime, resolveLanguage, type Strings } from '../i18n';
+import { dictionaries, fill, formatDay, formatTime, resolveLanguage, type Strings } from '../i18n';
 import type { Catalog } from '../library/catalog';
 import catalog from '../library/catalog.json';
 import { libraryIcons, libraryView } from '../library/view';
@@ -26,8 +26,18 @@ import { BattleScreen, type Online } from './battle-screen';
 import { logoSvg } from './brand';
 import { clear, h } from './dom';
 import { icon, useSoftIcons } from './icons';
-import { markPicture, shipPicture } from './sea';
+import { markPicture, NOTE, shipPicture } from './sea';
 import { SetupScreen } from './setup-screen';
+import { albumPages, calendar, medalGoal, medalList, photo } from './collections';
+import { journeyMap } from './journey';
+import { QuestScreen, type QuestResult } from './quest-screen';
+import { isSameMode, LEVEL_COUNT, PICTURE_COUNT, PICTURE_SIZE, type Mode } from '../levels';
+import { TRACKS } from '../platform/music';
+import { addPlay, currentDays, EMPTY_AWARDS, MEDAL_TOTAL, medalCount, nearestMedal, parseAwards, recordOutcome, settle, type Awards, type Collected } from '../state/awards';
+import { parseDaily, recordDaily, type DailyLog } from '../state/daily';
+import { dayToDate, localDay, utcDay } from '../state/days';
+import { doneCount, nextLevel, parseProgress, pictureCount, recordLevel, starCount, type Progress } from '../state/progress';
+import { parseQuest, Quest, serializeQuest, type QuestHint } from '../state/quest';
 import { showSplash } from './splash';
 
 export interface AppPlatform {
@@ -48,8 +58,9 @@ export interface AppPlatform {
   share(text: string, link: string): Promise<'shared' | 'copied' | 'failed'>;
 }
 
+type Pages = 'levels' | 'daily' | 'album' | 'medals';
 type Toggle = 'sound' | 'vibration' | 'showTimer' | 'aim' | 'reduceMotion';
-type Screen = 'home' | 'tiers' | 'library' | 'setup' | 'battle' | 'lobby' | 'room';
+type Screen = Pages | 'quest' | 'home' | 'tiers' | 'library' | 'setup' | 'battle' | 'lobby' | 'room';
 
 /** Что общая витрина знает об этой сборке. В магазинной сборке testBuild станет false. */
 const SHELF = { catalog: catalog as Catalog, current: 'g005', store: 'android', testBuild: true } as const;
@@ -86,6 +97,20 @@ export class FleetApp {
   private ticket: Ticket | null = null;
   /** Результат этой онлайн-партии уже записан. */
   private counted = false;
+  private quest: Quest | null = null;
+  private questScreen: QuestScreen | null = null;
+  /** Что нового принесла законченная партия: медаль, картина. */
+  private news: string[] = [];
+  private progress: Progress = {};
+  private dailyLog: DailyLog = {};
+  private awards: Awards = EMPTY_AWARDS;
+  /** Во что играли последним: туда и ведёт «Продолжить». */
+  private recent: 'robot' | 'quest' = 'robot';
+  /** До какой отметки время этой партии уже сосчитано. */
+  private countedMs = 0;
+  /** Мелодию слушают в настройках. */
+  private trying = false;
+  private month = '';
   private battle: BattleScreen | null = null;
   private setup: SetupScreen | null = null;
   /** Для кого идёт расстановка: сила робота или `null` — друг. */
@@ -101,7 +126,9 @@ export class FleetApp {
   }
 
   async start(): Promise<void> {
-    const [settings, stats, game, seat] = await Promise.all(['settings', 'stats', 'game', 'seat'].map((key) => this.read(key)));
+    const [settings, stats, game, seat, quest, progress, daily, awards, recent] = await Promise.all(
+      ['settings', 'stats', 'game', 'seat', 'quest', 'progress', 'daily', 'awards', 'recent'].map((key) => this.read(key)),
+    );
     this.settings = parseSettings(settings);
     this.stats = parseStats(stats);
     this.ticket = this.platform.server ? parseTicket(seat) : null;
@@ -111,9 +138,23 @@ export class FleetApp {
       if (saved) this.duel = Duel.restore(saved, this.platform.clock, this.thinking, this.duelChanged);
       this.damaged = !saved;
     }
+    this.progress = parseProgress(progress);
+    this.dailyLog = parseDaily(daily);
+    // Награды появились в 0.3.0: прежние победы засчитаны.
+    this.awards = parseAwards(awards) ?? { ...EMPTY_AWARDS, wins: [...this.stats.robot, this.stats.friend].reduce((sum, tally) => sum + tally.wins, 0) };
+    if (quest) {
+      const saved = parseQuest(quest);
+      if (saved) this.quest = Quest.restore(saved, this.platform.clock);
+      if (this.quest?.isFinished) this.quest = null;
+      this.damaged ||= !saved;
+    }
+    this.recent = this.quest && (recent === 'quest' || !this.duel) ? 'quest' : 'robot';
     this.applyLook();
     this.platform.lifecycle.onHide(() => this.handleHide());
-    this.platform.lifecycle.onShow(() => this.friend?.room.wake());
+    this.platform.lifecycle.onShow(() => {
+      this.friend?.room.wake();
+      this.tune();
+    });
     this.platform.lifecycle.onBack(() => this.handleBack());
     window.addEventListener('resize', () => this.handleResize());
     window.setInterval(() => this.friendTick(), 1000);
@@ -133,7 +174,7 @@ export class FleetApp {
       try {
         return JSON.parse(text);
       } catch {
-        return key === 'game' ? 'damaged' : null;
+        return key === 'game' || key === 'quest' ? 'damaged' : null;
       }
     } catch (error) {
       console.warn('Read failed', error);
@@ -174,9 +215,57 @@ export class FleetApp {
   };
 
   private saveGame(): void {
+    this.countPlay();
     const { duel } = this;
     this.writer.write('game', duel && !duel.isFinished ? serializeDuel(duel.snapshot()) : '');
   }
+  private saveQuest(): void {
+    this.countPlay();
+    const { quest } = this;
+    this.writer.write('quest', quest && !quest.isFinished ? serializeQuest(quest.snapshot()) : '');
+  }
+  private remember(recent: 'robot' | 'quest'): void {
+    this.recent = recent;
+    this.writer.write('recent', JSON.stringify(recent));
+  }
+
+  /** Партия на экране, у которой есть пауза, советы и время. У игры с другом их нет. */
+  private get play(): { game: Duel | Quest; screen: BattleScreen | QuestScreen; save: () => void } | null {
+    if (this.quest && this.questScreen) return { game: this.quest, screen: this.questScreen, save: () => this.saveQuest() };
+    if (this.duel && this.battle && !this.friend) return { game: this.duel, screen: this.battle, save: () => this.saveGame() };
+    return null;
+  }
+  private countPlay(): void {
+    const { play } = this;
+    if (!play) return;
+    const ms = play.game.elapsedMs - this.countedMs;
+    if (ms <= 0) return;
+    this.countedMs += ms;
+    this.saveAwards(addPlay(this.awards, ms, Date.now()));
+  }
+  private saveAwards(awards: Awards): void {
+    this.awards = awards;
+    this.writer.write('awards', JSON.stringify(awards));
+  }
+  private get collected(): Collected {
+    return { stars: starCount(this.progress), daily: Object.keys(this.dailyLog).length, aims: this.stats.robot.map((tally) => tally.best) };
+  }
+  /** Итог партии для медалей. Возвращает названия новых. */
+  private reward(resultId: string, won: boolean): string[] {
+    const { awards, fresh } = settle(recordOutcome(this.awards, { resultId, won, day: localDay(new Date()) }), this.collected);
+    this.saveAwards(awards);
+    const t = this.text;
+    return fresh.map((id) => fill(t.medalGot, `${t.medalNames[id]}, ${t.medalTiers[awards.tiers[id]! - 1]!.toLowerCase()}`));
+  }
+
+  /** Музыка звучит только в идущей партии. На паузе и в свёрнутой игре тихо. */
+  private tune(): void {
+    const { music } = this.settings;
+    const { play, friend } = this;
+    const playing = !this.sheet && !document.hidden && (play ? !play.game.isFinished : !!friend && this.screen === 'battle' && !friend.state?.view?.winner);
+    this.platform.feedback.music(music !== 'off' && (playing || this.trying) ? music : null);
+  }
+
   private saveStats(stats: Stats): void {
     this.stats = stats;
     this.writer.write('stats', JSON.stringify(stats));
@@ -191,11 +280,14 @@ export class FleetApp {
     this.dismissSheet();
     this.battle?.destroy();
     this.battle = null;
+    this.questScreen?.destroy();
+    this.questScreen = null;
     this.setup?.destroy();
     this.setup = null;
     this.screen = screen;
     clear(this.root);
     this.root.append(element);
+    this.tune();
   }
 
   private get canContinue(): boolean {
@@ -207,21 +299,33 @@ export class FleetApp {
     const land = h('div', { class: 'land' });
     const button = (label: string, onclick: () => void, detail = '', style = '') =>
       h('button', { class: `button ${style}`, onclick }, label, detail ? h('small', {}, detail) : null);
-    const main = this.ticket ? 'friend' : this.canContinue ? 'continue' : 'robot';
+    const { duel, quest } = this;
+    const today = utcDay(new Date());
+    const days = currentDays(this.awards, localDay(new Date()));
+    const goOn = quest && this.recent === 'quest' ? 'quest' : this.canContinue ? 'robot' : null;
+    const main = this.ticket ? 'friend' : goOn ? 'continue' : 'journey';
     const cover = h(
       'div',
       { class: 'cover' },
-      h('header', { class: 'hero' }, h('h1', {}, t.title), h('p', {}, t.tagline)),
+      h('header', { class: 'hero' }, h('h1', {}, t.title), h('p', {}, days > 1 ? fill(t.daysInRow, days) : t.tagline)),
       land,
       this.damaged ? h('p', { class: 'notice', role: 'status' }, t.damaged) : null,
       h(
         'nav',
         { class: 'menu' },
         this.ticket ? button(t.backToFriend, () => this.connect({ t: 'resume', ticket: this.ticket! }), '', 'primary') : null,
-        this.canContinue ? button(t.continue, () => this.resumeDuel(), t.tiers[this.duel!.level], main === 'continue' ? 'primary' : '') : null,
-        button(t.robot, () => this.showTiers(), '', main === 'robot' ? 'primary' : ''),
-        this.ticket ? null : button(t.friend, () => this.showLobby(), this.platform.server ? '' : t.soon),
+        goOn === 'quest' ? button(t.continue, () => this.showQuest(), this.questName(quest!.mode), main === 'continue' ? 'primary' : '') : null,
+        goOn === 'robot' ? button(t.continue, () => this.resumeDuel(), t.tiers[duel!.level], main === 'continue' ? 'primary' : '') : null,
+        button(t.journey, () => this.showLevels(), `${doneCount(this.progress)} / ${LEVEL_COUNT}`, main === 'journey' ? 'primary' : ''),
+        button(t.daily, () => this.showDaily(), formatDay(dayToDate(today), t.code)),
+        h(
+          'div',
+          { class: 'menu-row' },
+          button(t.withRobot, () => this.showTiers(), goOn === 'quest' && this.canContinue ? t.robotOn : ''),
+          this.ticket ? null : button(t.withFriend, () => this.showLobby(), this.platform.server ? '' : t.soon),
+        ),
         h('button', { class: 'button shelf-button', onclick: () => this.showLibrary() }, libraryIcons(SHELF), t.library),
+        h('div', { class: 'menu-row' }, button(t.album, () => this.showAlbum()), button(t.medals, () => this.showMedals())),
         h('div', { class: 'menu-row' }, button(t.settings, () => this.openSettings(), '', 'quiet'), button(t.help, () => this.openHelp(), '', 'quiet')),
       ),
     );
@@ -230,7 +334,9 @@ export class FleetApp {
     if (!hasEffects(theme)) return;
     const base = cover.getBoundingClientRect();
     const box = land.getBoundingClientRect();
-    cover.prepend(homeScene(theme, cover.clientWidth, cover.scrollHeight, box.top - base.top, box.bottom - base.top - 14));
+    // На низком экране места на полку с вещами нет: остаётся только стена, чтобы рисунок не лез под название.
+    if (box.height < 126) cover.prepend(wall(theme, cover.clientWidth, cover.scrollHeight));
+    else cover.prepend(homeScene(theme, cover.clientWidth, cover.scrollHeight, box.top - base.top, box.bottom - base.top - 14));
   }
 
   private page(title: string, back: () => void, ...content: (Node | null)[]): HTMLElement {
@@ -263,7 +369,189 @@ export class FleetApp {
         h('span', { class: 'tier-hint' }, t.tierHints[level]!),
         this.facts(robot[level]),
       );
-    this.show('tiers', this.page(t.chooseTier, () => this.showHome(), ...LEVELS.map(card), h('p', { class: 'hint' }, t.tierRules)));
+    const going = this.canContinue ? h('button', { class: 'button primary going', onclick: () => this.resumeDuel() }, t.continue, h('small', {}, t.tiers[this.duel!.level]!)) : null;
+    this.show('tiers', this.page(t.chooseTier, () => this.showHome(), going, ...LEVELS.map(card), h('p', { class: 'hint' }, t.tierRules)));
+  }
+
+  // Морские задачи: карта, задача дня, альбом и медали
+
+  private questName(mode: Mode): string {
+    return mode.kind === 'level' ? `${this.text.level} ${mode.index + 1}` : formatDay(dayToDate(mode.day), this.language);
+  }
+
+  private showLevels(): void {
+    const t = this.text;
+    const page = this.page(t.journey, () => this.showHome());
+    page.classList.add('levels');
+    page.querySelector('.tally')!.textContent = `${doneCount(this.progress)}/${LEVEL_COUNT}`;
+    this.show('levels', page);
+    const scroll = page.querySelector<HTMLElement>('.scroll')!;
+    scroll.append(journeyMap(t, this.progress, scroll.clientWidth, (index) => this.openQuest({ kind: 'level', index })));
+    const next = scroll.querySelector<HTMLElement>('.level.next');
+    if (next) scroll.scrollTop = next.offsetTop - scroll.clientHeight / 2;
+  }
+  private showDaily(month = this.month || utcDay(new Date()).slice(0, 7)): void {
+    const t = this.text;
+    const today = utcDay(new Date());
+    this.month = month;
+    const view = calendar(t, { month, today, language: t.code, log: this.dailyLog, play: (day) => this.openQuest({ kind: 'daily', day }), turn: (to) => this.showDaily(to) });
+    this.show(
+      'daily',
+      this.page(
+        t.daily,
+        () => this.showHome(),
+        h('button', { class: 'button primary play', onclick: () => this.openQuest({ kind: 'daily', day: today }) }, formatDay(dayToDate(today), t.code)),
+        view,
+        h('p', { class: 'hint' }, t.dailyHint),
+      ),
+    );
+  }
+  private showAlbum(): void {
+    const t = this.text;
+    const open = (picture: number) =>
+      this.openSheet(t.album, () => this.dismissSheet(), photo(t, picture), h('button', { class: 'button primary', onclick: () => this.dismissSheet() }, t.close));
+    this.show('album', this.page(t.album, () => this.showHome(), h('p', { class: 'hint' }, `${t.albumHint} ${pictureCount(this.progress)} ${t.of} ${PICTURE_COUNT}.`), albumPages(t, this.progress, open)));
+  }
+  private showMedals(): void {
+    this.show('medals', this.page(this.text.medals, () => this.showHome(), h('p', { class: 'hint' }, `${medalCount(this.awards)} ${this.text.of} ${MEDAL_TOTAL}`), medalList(this.text, this.awards, this.collected)));
+  }
+
+  private openQuest(mode: Mode): void {
+    const t = this.text;
+    const { quest } = this;
+    if (quest && isSameMode(quest.mode, mode)) this.showQuest();
+    else if (quest?.isStarted) this.confirm(t.resetAsk, t.resetHint, t.yes, () => this.startQuest(mode), () => this.dismissSheet());
+    else this.startQuest(mode);
+  }
+  private startQuest(mode: Mode): void {
+    this.quest?.pause();
+    this.quest = Quest.start(mode, this.platform.createId(), this.platform.clock);
+    this.showQuest();
+    this.saveQuest();
+  }
+  private showQuest(): void {
+    const quest = this.quest!;
+    this.damaged = false;
+    const toList = () => this.leaveQuest(true);
+    const screen = new QuestScreen(quest, this.questName(quest.mode), this.text, this.settings, this.isCalm, {
+      back: toList,
+      menu: () => this.openPause(),
+      cue: this.cue,
+      moved: () => this.questMoved(),
+      ask: () => this.takeQuestHint(quest),
+      result: () => this.questResult(quest),
+    });
+    this.show('quest', screen.element);
+    this.questScreen = screen;
+    this.countedMs = quest.elapsedMs;
+    this.remember('quest');
+    screen.layout();
+    quest.resume();
+    this.tune();
+    // Сердечки кончились до перезапуска: выбор ждёт, реклама сама не начинается.
+    if (quest.mustChoose) this.openNoHearts();
+  }
+  private leaveQuest(toList: boolean): void {
+    this.quest?.pause();
+    this.saveQuest();
+    const kind = this.quest?.mode.kind;
+    if (this.quest?.isFinished) this.quest = null;
+    if (!toList) this.showHome();
+    else if (kind === 'daily') this.showDaily();
+    else this.showLevels();
+  }
+
+  private questMoved(): void {
+    const quest = this.quest!;
+    if (quest.mustChoose) this.openNoHearts();
+    if (!quest.isSolved) return this.saveQuest();
+    const { mode, isClean, elapsedMs } = quest;
+    const t = this.text;
+    const pictures = pictureCount(this.progress);
+    if (mode.kind === 'level') {
+      this.progress = recordLevel(this.progress, mode.index, elapsedMs, isClean);
+      this.writer.write('progress', JSON.stringify(this.progress));
+    } else {
+      this.dailyLog = recordDaily(this.dailyLog, mode.day, elapsedMs, isClean);
+      this.writer.write('daily', JSON.stringify(this.dailyLog));
+    }
+    this.news = this.reward(quest.id, true);
+    this.cue('win');
+    if (this.news.length) this.cue('medal');
+    if (mode.kind === 'level' && pictureCount(this.progress) > pictures) this.news.unshift(fill(t.opened, t.pictures[Math.floor(mode.index / PICTURE_SIZE)]!));
+    this.saveQuest();
+    this.tune();
+    this.questScreen?.finish();
+  }
+  private questResult(quest: Quest): QuestResult {
+    const t = this.text;
+    const { mode } = quest;
+    const other: QuestResult['other'] = [mode.kind === 'level' ? t.toMap : t.toCalendar, () => this.leaveQuest(true)];
+    const time = h('span', { class: 'timer' }, formatTime(quest.elapsedMs));
+    if (!quest.isSolved) return { title: this.canon.gameOver, lines: [time], main: [this.canon.again, () => this.startQuest(mode)], other };
+    const lines: (string | Node)[] = [time];
+    if (quest.isClean) lines.push(h('span', { class: 'badge' }, icon('star'), t.cleanWin));
+    if (quest.usedHints) lines.push(t.withHints);
+    if (quest.mistakes) lines.push(fill(t.mistakesOf, quest.mistakes));
+    const near = nearestMedal(this.awards, this.collected);
+    if (this.news.length) lines.push(...this.news.slice(0, 2));
+    else if (near) lines.push(`${fill(t.nearest, t.medalNames[near])}, ${medalGoal(t, this.awards, near, this.collected)}`);
+    if (mode.kind === 'daily') return { title: t.dailyWon, lines, main: other, other: [t.home, () => this.leaveQuest(false)] };
+    const last = mode.index === LEVEL_COUNT - 1;
+    return {
+      title: nextLevel(this.progress) === null ? t.journeyDone : t.questWon,
+      lines,
+      main: last ? [t.home, () => this.leaveQuest(false)] : [t.next, () => this.startQuest({ kind: 'level', index: mode.index + 1 })],
+      other,
+    };
+  }
+
+  private takeQuestHint(quest: Quest): QuestHint | null {
+    const hint = quest.findHint();
+    if (!hint) {
+      this.questScreen?.noHint();
+      return null;
+    }
+    return this.payHint(quest, `${quest.id}-${quest.shots.length}-${quest.notes.join()}`) ? hint : null;
+  }
+  /** Один совет — все его шаги: пока поле то же, посмотреть его ещё раз ничего не стоит. */
+  private payHint(game: Duel | Quest, move: string): boolean {
+    if (this.hinted === move) return true;
+    if (!game.useHint()) {
+      this.openHintOffer();
+      return false;
+    }
+    this.hinted = move;
+    this.play?.save();
+    return true;
+  }
+
+  /** Последнее сердечко потеряно: ещё одна попытка за рекламу или конец. Выбор каждый раз одинаковый. */
+  private openNoHearts(note = ''): void {
+    const { quest, questScreen: screen, canon } = this;
+    if (!quest || !screen) return;
+    quest.pause();
+    this.openSheet(
+      canon.noHearts,
+      () => this.leaveQuest(true),
+      h('p', { class: 'hint', role: 'status' }, note || canon.noHeartsText),
+      h(
+        'div',
+        { class: 'menu' },
+        h('button', { class: 'button primary', onclick: () => void this.watchAd('continue_game') }, icon('film'), h('span', {}, canon.tryForAd)),
+        h('button', { class: 'button', onclick: () => this.giveUp() }, canon.giveUp),
+      ),
+    );
+  }
+  private giveUp(): void {
+    const quest = this.quest!;
+    quest.giveUp();
+    this.saveQuest();
+    this.reward(quest.id, false);
+    this.dismissSheet();
+    this.questScreen!.cover(false);
+    this.cue('over');
+    this.questScreen!.finish();
   }
 
   /** «Наши игры»: одна витрина на всю серию, правило G-CELL-R01. Партию не трогает. */
@@ -331,18 +619,27 @@ export class FleetApp {
       again: () => this.showSetup(duel.level),
       home: () => this.leaveDuel(),
       time: () => duel.elapsedMs,
+      news: () => this.news,
       hint: { left: () => duel.hintsLeft, used: () => !duel.isClean, ask: () => this.takeHint(duel) },
     });
     this.show('battle', screen.element);
     this.battle = screen;
+    this.countedMs = duel.elapsedMs;
+    this.remember('robot');
     screen.layout();
     duel.resume();
+    this.tune();
   }
 
   private readonly duelChanged = (): void => {
     const duel = this.duel!;
     const { view } = duel;
-    if (view.winner) this.saveStats(recordRobot(this.stats, duel.level, view.winner === 'me', duel.isClean ? view.shots : null));
+    if (view.winner) {
+      this.saveStats(recordRobot(this.stats, duel.level, view.winner === 'me', duel.isClean ? view.shots : null));
+      this.news = this.reward(duel.id, view.winner === 'me');
+      if (this.news.length) this.cue('medal');
+      this.tune();
+    }
     this.saveGame();
     this.battle?.update(view);
   };
@@ -353,25 +650,16 @@ export class FleetApp {
     const { foeMarks, shots } = duel.view;
     const hint = findHint(foeMarks);
     if (!hint) return null;
-    const move = `${duel.id}-${shots}`;
-    if (this.hinted !== move) {
-      if (!duel.useHint()) {
-        this.openHintOffer();
-        return null;
-      }
-      this.hinted = move;
-      this.saveGame();
-    }
-    return hint;
+    return this.payHint(duel, `${duel.id}-${shots}`) ? hint : null;
   }
 
   /** Советы кончились: партия стоит, пока игрок решает. */
   private openHintOffer(note = ''): void {
-    const { duel, battle, canon } = this;
-    if (!duel || !battle) return;
-    duel.pause();
-    battle.cover(true);
-    this.saveGame();
+    const { play, canon } = this;
+    if (!play) return;
+    play.game.pause();
+    play.screen.cover(true);
+    play.save();
     this.openSheet(
       canon.noHints,
       () => this.closePause(),
@@ -379,19 +667,23 @@ export class FleetApp {
       h(
         'div',
         { class: 'menu' },
-        h('button', { class: 'button primary', onclick: () => void this.watchAd() }, icon('film'), h('span', {}, canon.hintForAd)),
+        h('button', { class: 'button primary', onclick: () => void this.watchAd('extra_hint') }, icon('film'), h('span', {}, canon.hintForAd)),
         h('button', { class: 'button', onclick: () => this.closePause() }, canon.noHint),
       ),
     );
   }
 
-  private async watchAd(): Promise<void> {
-    const { duel, battle, canon } = this;
-    if (!duel || !battle) return;
+  private async watchAd(place: Placement): Promise<void> {
+    const { play, canon } = this;
+    if (!play) return;
+    const { game, screen } = play;
     // Номер просьбы записывается вместе с партией только по награде, поэтому дважды она не начислится.
     const id = this.platform.createId();
-    const answer = this.ads.request('extra_hint', () => {
-      if (this.duel === duel && !duel.isFinished && duel.grantHint(id)) this.saveGame();
+    const answer = this.ads.request(place, () => {
+      if (game.isFinished || (this.duel !== game && this.quest !== game)) return;
+      const granted = place === 'extra_hint' ? game.grantHint(id) : game instanceof Quest && game.grantTry(id);
+      if (granted && game === this.quest) this.saveQuest();
+      else if (granted) this.saveGame();
     });
     if (this.ads.state === 'loading') {
       const stop = () => this.ads.stopWaiting();
@@ -399,11 +691,13 @@ export class FleetApp {
     }
     const result = await answer;
     // Пока ждали, игрок мог уйти: чужой экран не трогаем.
-    if (result === 'busy' || this.battle !== battle || this.duel !== duel) return;
+    if (result === 'busy' || this.play?.screen !== screen || this.play.game !== game) return;
     if (result === 'rewarded') {
       this.closePause();
-      battle.askHint();
-    } else this.openHintOffer(result === 'cancelled' ? '' : canon.noAdHint);
+      if (place === 'extra_hint') screen.askHint();
+      else (screen as QuestScreen).render(false);
+    } else if (place === 'extra_hint') this.openHintOffer(result === 'cancelled' ? '' : canon.noAdHint);
+    else this.openNoHearts(result === 'cancelled' ? '' : canon.noAd);
   }
 
   /** Пробное окно вместо ролика: каждый исход можно выбрать. */
@@ -550,6 +844,7 @@ export class FleetApp {
       this.counted = true;
       this.saveSeat();
       this.saveStats(recordFriend(this.stats, view.winner === 'me', state.reason === 'fleet' ? view.shots : null));
+      if (this.reward(this.platform.createId(), view.winner === 'me').length) this.cue('medal');
     }
     if (phase === 'waiting') {
       this.showRoom();
@@ -693,12 +988,14 @@ export class FleetApp {
     this.root.firstElementChild?.setAttribute('aria-hidden', 'true');
     this.root.append(element);
     heading.focus({ preventScroll: true });
+    this.tune();
   }
 
   private dismissSheet(): void {
     const { sheet } = this;
     if (!sheet) return;
     this.sheet = null;
+    this.trying = false;
     sheet.element.remove();
     this.root.firstElementChild?.removeAttribute('aria-hidden');
     if (sheet.from instanceof HTMLElement && sheet.from.isConnected) sheet.from.focus({ preventScroll: true });
@@ -713,16 +1010,17 @@ export class FleetApp {
     );
   }
 
-  private get inDuel(): boolean {
-    return this.screen === 'battle' && !this.friend;
-  }
-
   private openPause(): void {
-    const { duel, text: t } = this;
-    if (!duel || duel.isFinished || !this.battle) return;
-    duel.pause();
-    this.battle.cover(true);
-    this.saveGame();
+    const { play, text: t } = this;
+    if (!play || play.game.isFinished) return;
+    const { game, screen, save } = play;
+    game.pause();
+    screen.cover(true);
+    save();
+    const restart = () =>
+      game instanceof Quest
+        ? this.confirm(t.resetSame, t.resetHint, t.yes, () => this.startQuest(game.mode), () => this.openPause())
+        : this.confirm(t.restartAsk, t.otherHint, t.yes, () => this.showSetup(game.level), () => this.openPause());
     const button = (label: string, onclick: () => void, style = '') => h('button', { class: `button ${style}`, onclick }, label);
     this.openSheet(
       t.pause,
@@ -732,35 +1030,40 @@ export class FleetApp {
         'div',
         { class: 'menu' },
         button(t.continue, () => this.closePause(), 'primary'),
-        button(t.restart, () => this.confirm(t.restartAsk, t.otherHint, t.yes, () => this.showSetup(duel.level), () => this.openPause())),
+        button(t.restart, restart),
         button(t.settings, () => this.openSettings(), 'quiet'),
-        button(t.home, () => this.leaveDuel(), 'quiet'),
+        button(t.home, () => (game instanceof Quest ? this.leaveQuest(false) : this.leaveDuel()), 'quiet'),
       ),
     );
   }
 
   private closePause(): void {
     this.dismissSheet();
-    this.battle?.cover(false);
-    this.duel?.resume();
+    const { play } = this;
+    play?.screen.cover(false);
+    play?.game.resume();
+    this.tune();
   }
 
   private openSettings(): void {
     const t = this.text;
     const { settings } = this;
-    const back = () => (this.inDuel ? this.openPause() : this.dismissSheet());
+    const back = () => (this.play ? this.openPause() : this.dismissSheet());
     const toggle = (name: Toggle) => {
       const input = h('input', { type: 'checkbox', name, onchange: () => this.change({ [name]: input.checked }) });
       input.checked = settings[name];
       return h('label', { class: 'option' }, h('span', {}, t[name]), input);
     };
-    const choice = <K extends 'theme' | 'language'>(name: K, label: string, options: readonly (readonly [Settings[K], string])[]) => {
+    const choice = <K extends 'theme' | 'language' | 'music'>(name: K, label: string, options: readonly (readonly [Settings[K], string])[]) => {
       const select = h(
         'select',
-        { name, onchange: () => this.change({ [name]: select.value }) },
+        { name, onchange: () => {
+            this.trying = name === 'music';
+            this.change({ [name]: select.value });
+          } },
         ...options.map(([value, title]) => h('option', { value, selected: settings[name] === value }, title)),
       );
-      return h('label', { class: name === 'theme' ? 'option tall' : 'option' }, h('span', {}, label), select);
+      return h('label', { class: name !== 'language' ? 'option tall' : 'option' }, h('span', {}, label), select);
     };
     this.openSheet(
       t.settings,
@@ -769,6 +1072,7 @@ export class FleetApp {
         'div',
         { class: 'options' },
         toggle('sound'),
+        choice('music', t.music, (['off', ...TRACKS] as const).map((v) => [v, t.tracks[v]] as const)),
         toggle('vibration'),
         toggle('showTimer'),
         toggle('aim'),
@@ -786,8 +1090,11 @@ export class FleetApp {
     this.writer.write('settings', JSON.stringify(this.settings));
     this.applyLook();
     const scroll = this.sheet?.element.querySelector('.panel')?.scrollTop ?? 0;
+    const { trying } = this;
     this.redraw();
     this.openSettings();
+    this.trying = trying;
+    this.tune();
     const panel = this.sheet!.element.querySelector('.panel')!;
     panel.scrollTop = scroll;
     panel.querySelector<HTMLElement>(`[name="${Object.keys(part)[0]}"]`)?.focus({ preventScroll: true });
@@ -801,6 +1108,10 @@ export class FleetApp {
       this.showSetup(this.setupLevel, this.setup!.ships);
       if (this.setupLevel === null && this.friend?.state?.ready) this.setup!.wait(this.text.waitingFleet);
       this.friendTick();
+    } else if (this.screen === 'quest') {
+      this.showQuest();
+      this.quest!.pause();
+      this.questScreen!.cover(true);
     } else if (this.screen === 'battle' && this.friend) {
       this.showFriendBattle();
     } else if (this.screen === 'battle') {
@@ -819,6 +1130,9 @@ export class FleetApp {
       h(
         'ul',
         { class: 'rules' },
+        line(icon('ship'), t.helpQuest),
+        line(markPicture(NOTE), t.helpNote),
+        line(icon('heart'), t.helpHearts),
         line(shipPicture(3), t.helpFleet),
         line(markPicture(Mark.MISS), t.helpFire),
         line(markPicture(Mark.HIT), t.helpHit),
@@ -835,13 +1149,16 @@ export class FleetApp {
 
   private handleHide(): void {
     this.platform.feedback.suspend();
-    if (!this.inDuel || !this.duel) return;
-    if (!this.duel.isFinished && !this.sheet) this.openPause();
-    this.saveGame();
+    const { play } = this;
+    this.platform.feedback.music(null);
+    if (!play) return;
+    if (!play.game.isFinished && !this.sheet) this.openPause();
+    play.save();
   }
 
   private handleBack(): void {
     if (this.sheet) this.sheet.back();
+    else if (this.screen === 'quest') this.leaveQuest(true);
     else if (this.screen === 'battle' && !this.friend) this.leaveDuel();
     else if (this.screen === 'setup' && this.setupLevel !== null) this.showTiers();
     else if (this.screen === 'battle' || this.screen === 'setup') this.askLeave();
@@ -853,6 +1170,8 @@ export class FleetApp {
   private handleResize(): void {
     this.battle?.layout();
     this.setup?.layout();
+    this.questScreen?.layout();
+    if (this.screen === 'levels' && !this.sheet) this.showLevels();
     if (this.screen === 'home' && !this.sheet) this.showHome();
   }
 }

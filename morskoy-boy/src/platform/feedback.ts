@@ -1,10 +1,13 @@
 import { Capacitor } from '@capacitor/core';
 import { Haptics, ImpactStyle, NotificationType } from '@capacitor/haptics';
+import { Music, type Track } from './music';
 
-export type Cue = 'select' | 'miss' | 'hit' | 'sunk' | 'win' | 'over' | 'call';
+export type Cue = 'select' | 'miss' | 'hit' | 'sunk' | 'win' | 'over' | 'call' | 'medal';
 
 export interface Feedback {
   play(cue: Cue, options: { sound: boolean; vibration: boolean }): void;
+  /** Фоновая музыка. `null` — тишина. */
+  music(track: Track | null): void;
   /** Освобождает звук, когда приложение уходит в фон. */
   suspend(): void;
 }
@@ -45,6 +48,12 @@ const NOTES: Record<Cue, Note[]> = {
     { at: 0.32, from: 659, length: 0.35, gain: 0.08, wave: 'triangle' },
     { at: 0.52, from: 880, length: 0.9, gain: 0.07, wave: 'sine' },
   ],
+  // Медаль ждёт, пока прозвучит победа.
+  medal: [
+    { at: 1.3, from: 494, length: 0.16, gain: 0.07, wave: 'triangle' },
+    { at: 1.44, from: 659, length: 0.16, gain: 0.07, wave: 'triangle' },
+    { at: 1.58, from: 988, length: 0.7, gain: 0.07, wave: 'triangle' },
+  ],
   over: [
     { at: 0.1, from: 440, length: 0.26, gain: 0.07, wave: 'triangle' },
     { at: 0.36, from: 392, length: 0.6, gain: 0.07, wave: 'triangle' },
@@ -53,10 +62,21 @@ const NOTES: Record<Cue, Note[]> = {
 
 export class DeviceFeedback implements Feedback {
   private context: AudioContext | null = null;
+  private player: Music | null = null;
 
   play(cue: Cue, options: { sound: boolean; vibration: boolean }): void {
     if (options.sound) this.sound(cue);
     if (options.vibration) this.vibrate(cue);
+  }
+
+  music(track: Track | null): void {
+    // Пока музыка не нужна, звук телефона не занимаем.
+    if (!track && !this.player) return;
+    try {
+      (this.player ??= new Music(this.wake())).play(track);
+    } catch (error) {
+      console.warn('Music is unavailable', error);
+    }
   }
 
   suspend(): void {
@@ -103,7 +123,7 @@ export class DeviceFeedback implements Feedback {
         ? Haptics.impact({ style: ImpactStyle.Light })
         : cue === 'hit' || cue === 'sunk'
           ? Haptics.impact({ style: ImpactStyle.Medium })
-          : cue === 'win'
+          : cue === 'win' || cue === 'medal'
             ? Haptics.notification({ type: NotificationType.Success })
             : null;
     effect?.catch(() => undefined);

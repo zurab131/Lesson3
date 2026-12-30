@@ -1,21 +1,24 @@
 import { expect, type Page } from '@playwright/test';
 import { canonTests } from '../../src/canon/tests';
+import { Mark } from '../../src/engine/match';
+import { cellsIn, isShipCell, puzzleMarks } from '../../src/engine/puzzle';
+import { puzzleOf } from '../../src/levels';
 
-/** Сердечек в морском бое пока нет: статья 98, решает владелец. Остальной общий набор проверяется полностью. */
+const first = puzzleOf({ kind: 'level', index: 0 });
+const marks = puzzleMarks(first, []);
+const water = cellsIn(first.size).filter((c) => marks[c] === Mark.UNKNOWN && !isShipCell(first, c));
+
 canonTests({
   async start(page: Page) {
     await page.goto('/');
     await page.locator('.splash').tap();
-    await page.getByRole('button', { name: 'Играть с роботом' }).tap();
-    await page.locator('.tier').first().tap();
-    await page.getByRole('button', { name: 'В бой' }).tap();
-    await expect(page.locator('.status')).toContainText('Ваш ход', { timeout: 20_000 });
+    await page.getByRole('button', { name: 'Морские задачи' }).tap();
+    await page.getByRole('button', { name: 'Уровень 1', exact: true }).tap();
+    await expect(page.locator('.quest')).toBeVisible();
   },
-  mistake: async () => undefined,
+  mistake: (page, n) => page.locator(`.stage [data-cell="${water[n]!}"]`).tap(),
   async finishHint(page: Page) {
     await page.getByRole('button', { name: 'Почему?' }).tap();
-    await page.getByRole('button', { name: 'Выстрелить' }).tap();
-    // Попали — ход остаётся, промахнулись — ждём робота.
-    await expect(page.locator('.status')).toHaveClass(/mine/, { timeout: 25_000 });
+    await page.locator('.hint-panel .primary').tap();
   },
 });

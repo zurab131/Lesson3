@@ -1,3 +1,5 @@
+import { TRACKS, type Track } from '../platform/music';
+
 export type Language = 'auto' | 'ru' | 'en';
 
 /**
@@ -18,6 +20,7 @@ export interface Settings {
   reduceMotion: boolean;
   /** Первое касание только прицеливается, второе стреляет. */
   aim: boolean;
+  music: Track | 'off';
   language: Language;
   theme: Theme;
 }
@@ -28,6 +31,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   showTimer: true,
   reduceMotion: false,
   aim: false,
+  music: 'harbour',
   language: 'auto',
   theme: 'dark',
 };
@@ -44,6 +48,7 @@ export function parseSettings(raw: unknown): Settings {
     showTimer: bool('showTimer'),
     reduceMotion: bool('reduceMotion'),
     aim: bool('aim'),
+    music: s.music === 'off' ? 'off' : (TRACKS.find((v) => v === s.music) ?? DEFAULT_SETTINGS.music),
     language: language === 'ru' || language === 'en' ? language : 'auto',
     theme: THEMES.find((v) => v === s.theme) ?? DEFAULT_SETTINGS.theme,
   };

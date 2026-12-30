@@ -74,7 +74,7 @@ test('заставка сама уходит примерно через две 
 test('заставка уходит от касания, кнопка под ней не нажимается', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('.splash')).toHaveCount(1);
-  const at = await center(button(page, 'Играть с роботом'));
+  const at = await center(button(page, 'С роботом'));
   await page.touchscreen.tap(at.x, at.y);
   await expect(page.locator('.splash')).toHaveCount(0, { timeout: 600 });
   await expect(page.locator('.home')).toBeVisible();
@@ -82,7 +82,7 @@ test('заставка уходит от касания, кнопка под н�
 
 test('путь новичка: робот, расстановка, бой, выход и продолжение', async ({ page }) => {
   await page.goto('/');
-  await button(page, 'Играть с роботом').tap();
+  await button(page, 'С роботом').tap();
   await expect(page.locator('.tier')).toHaveCount(3);
   await page.locator('.tier').nth(0).tap();
   await expect(page.locator('.stage .fleet g, .stage .fleet > *').first()).toBeAttached();
@@ -186,7 +186,7 @@ async function layout(page: Page): Promise<string[]> {
 }
 test('расстановка: корабль тянется, поворачивается, касаться соседей не может', async ({ page }) => {
   await page.goto('/');
-  await button(page, 'Играть с роботом').tap();
+  await button(page, 'С роботом').tap();
   await page.locator('.tier').nth(1).tap();
   const finger = await Finger.on(page);
   const drag = async (a: number, b: number) => {
@@ -225,7 +225,7 @@ test('испорченное сохранение: игра открываетс
   await put(page, { game: '{oops', stats: { robot: 5 }, settings: 'x', seat: '[]' });
   await page.reload();
   await expect(page.locator('.notice')).toContainText('не удалось открыть');
-  await expect(button(page, 'Играть с роботом')).toBeVisible();
+  await expect(button(page, 'С роботом')).toBeVisible();
 });
 
 test('без сети партия с роботом идёт', async ({ page, context }) => {
@@ -233,7 +233,7 @@ test('без сети партия с роботом идёт', async ({ page, c
   // В приложении шрифты лежат внутри. В браузере дожидаемся их и отключаем сеть.
   await page.evaluate(() => Promise.all([...document.fonts].map((font) => font.load())));
   await context.setOffline(true);
-  await button(page, 'Играть с роботом').tap();
+  await button(page, 'С роботом').tap();
   await page.locator('.tier').nth(2).tap();
   await button(page, 'В бой').tap();
   await expect(status(page)).toContainText('Ваш ход', { timeout: 20_000 });
@@ -248,12 +248,12 @@ async function pair(page: Page, browser: Browser, contexts: BrowserContext[] = [
   const friend = await context.newPage();
   await watch(friend);
   await page.goto('/');
-  await button(page, 'Играть с другом').tap();
+  await button(page, 'С другом').tap();
   await button(page, 'Создать комнату').tap();
   const code = (await page.locator('.room-code').textContent())!.replace(' ', '');
   expect(code).toMatch(/^\d{6}$/);
   await friend.goto('/');
-  await button(friend, 'Играть с другом').tap();
+  await button(friend, 'С другом').tap();
   await friend.locator('.code-input').fill(code);
   await button(friend, 'Войти').tap();
   for (const p of [page, friend]) await expect(p.locator('.setup')).toBeVisible();
@@ -447,7 +447,7 @@ for (const [width, height] of [[320, 640], [360, 640], [393, 780], [412, 915], [
       await resume(page, 20, { theme, language });
       await page.locator('.bar .icon-button').first().tap();
       // С начатой партией кнопок больше всего.
-      await expect(page.locator('.home .button')).toHaveCount(6);
+      await expect(page.locator('.home .button')).toHaveCount(10);
       const bottom = await page.locator('.home .menu').evaluate((e) => e.getBoundingClientRect().bottom);
       expect(bottom, `${theme} ${language}`).toBeLessThanOrEqual(height);
       await expect(page.locator('.shelf-button')).toBeInViewport({ ratio: 1 });

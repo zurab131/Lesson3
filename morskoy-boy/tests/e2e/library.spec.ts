@@ -104,7 +104,7 @@ test('без интернета полка открывается и объяс�
 
 test('с полки «Назад» ведёт на главный, партия цела', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Играть с роботом' }).tap();
+  await page.getByRole('button', { name: 'С роботом' }).tap();
   await page.locator('.tier').nth(2).tap();
   await page.getByRole('button', { name: 'В бой' }).tap();
   const saved = () => page.evaluate(() => localStorage.getItem('CapacitorStorage.game'));
