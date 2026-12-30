@@ -570,10 +570,12 @@ export class SudokuApp {
     gameScreen?.cover(true);
     this.syncMusic();
     this.saveGame();
-    const result = await this.ads.request(prize === 'attempt' ? 'continue_game' : 'extra_hint', () => {
+    const wait = this.ads.request(prize === 'attempt' ? 'continue_game' : 'extra_hint', () => {
       session.redeem(pending);
       this.saveGame();
     });
+    if (this.ads.state === 'loading') this.showAdLoading();
+    const result = await wait;
     if (result === 'busy') return result;
     session.drop(pending);
     this.dismissSheet();
@@ -584,10 +586,16 @@ export class SudokuApp {
     return result;
   }
 
+  private showAdLoading(): void {
+    const t = this.text;
+    const stop = () => this.ads.stopWaiting();
+    this.openSheet(t.adLoading, stop, h('p', { class: 'hint', role: 'status' }, t.adLoadingText), h('div', { class: 'menu' }, h('button', { class: 'button quiet', onclick: stop }, t.dontWait)));
+  }
+
   /** Окно для проверяющего вместо ролика. Каждая кнопка — один из исходов настоящей рекламы. */
   private showTestAd(answer: (outcome: TestOutcome) => void): void {
     const t = this.text;
-    const labels = { rewarded: t.testRewarded, closed: t.testClosed, noFill: t.testNoFill, offline: t.testOffline, failed: t.testFailed };
+    const labels = { rewarded: t.testRewarded, closed: t.testClosed, noFill: t.testNoFill, offline: t.testOffline, failed: t.testFailed, slow: t.testSlow };
     this.openSheet(
       t.testTitle,
       () => answer('closed'),

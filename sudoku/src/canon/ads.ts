@@ -12,7 +12,10 @@ export type AdResult = 'rewarded' | 'cancelled' | 'unavailable' | 'failed' | 'bu
 /** События ролика. Сеть может прислать их повторно, с опозданием или не в том порядке. */
 export interface AdEvents {
   ready(): void;
-  showing(): void;
+  /** Окно согласия открылось или закрылось. Пока игрок его читает, время загрузки не идёт. */
+  consent(isOpen: boolean): void;
+  /** Спросить прямо перед показом. false — игрок уже не ждёт: ролик не начинать, награды за него не будет. */
+  showing(): boolean;
   /** Только подтверждение награды от сети (OnUserEarnedReward), не закрытие и не таймер. */
   rewarded(): void;
   closed(): void;
@@ -26,17 +29,23 @@ export interface AdAdapter {
   show(placement: Placement, on: AdEvents): void;
 }
 
-/** Ролик не загрузился за это время — считаем, что рекламы нет. */
+/** Ролик не загрузился за это время — считаем, что рекламы нет. Начаться позже он уже не может. */
 export const LOAD_LIMIT_MS = 15_000;
 
 export class RewardedAds {
   private current: AdState = 'idle';
   private busy = false;
+  private giveUp: (() => void) | null = null;
 
   constructor(private readonly adapter: AdAdapter, private readonly limitMs = LOAD_LIMIT_MS) {}
 
   get state(): AdState {
     return this.current;
+  }
+
+  /** Игрок нажал «Не ждать». Начатый ролик так не прервать: его закрывает сама служба. */
+  stopWaiting(): void {
+    this.giveUp?.();
   }
 
   /**
@@ -50,25 +59,45 @@ export class RewardedAds {
     return new Promise((resolve) => {
       let open = true;
       let paid = false;
+      let started = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
       const finish = (state: 'cancelled' | 'unavailable' | 'failed') => {
         if (!open) return;
         open = false;
         clearTimeout(timer);
         this.busy = false;
+        this.giveUp = null;
         const result = paid ? 'rewarded' : state;
         this.current = result;
         resolve(result);
       };
       const step = (state: AdState) => {
         if (!open) return;
-        if (state === 'showing') clearTimeout(timer);
         if (!paid) this.current = state;
       };
-      const timer = setTimeout(() => finish('unavailable'), this.limitMs);
+      const countDown = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => finish('unavailable'), this.limitMs);
+      };
+      countDown();
+      this.giveUp = () => {
+        if (!started && !paid) finish('cancelled');
+      };
       try {
         this.adapter.show(placement, {
           ready: () => step('ready'),
-          showing: () => step('showing'),
+          consent: (isOpen) => {
+            if (!open || started) return;
+            if (isOpen) clearTimeout(timer);
+            else countDown();
+          },
+          showing: () => {
+            if (!open) return false;
+            started = true;
+            clearTimeout(timer);
+            step('showing');
+            return true;
+          },
           rewarded: () => {
             // Запоздалая и повторная награда не начисляется.
             if (!open || paid) return;
@@ -92,21 +121,29 @@ export class RewardedAds {
 /** В магазинной сборке до подключения AdMob: рекламы нет, награды тоже. Имитации там не бывает. */
 export const noAds: AdAdapter = { show: (_, on) => on.unavailable() };
 
-/** Чем может закончиться тестовый просмотр. */
-export const TEST_OUTCOMES = ['rewarded', 'closed', 'noFill', 'offline', 'failed'] as const;
+/** Чем может закончиться тестовый просмотр. slow — закрыть, а следующая реклама не загрузится никогда. */
+export const TEST_OUTCOMES = ['rewarded', 'closed', 'noFill', 'offline', 'failed', 'slow'] as const;
 export type TestOutcome = (typeof TEST_OUTCOMES)[number];
 
 /** Тестовый адаптер без сети. ask показывает окно «Тестовая реклама» и сообщает, что выбрал проверяющий. */
 export function testAds(ask: (placement: Placement, answer: (outcome: TestOutcome) => void) => void): AdAdapter {
+  let slow = false;
   return {
     show(placement, on) {
+      if (slow) {
+        slow = false;
+        return;
+      }
       on.ready();
       on.showing();
       ask(placement, (outcome) => {
         if (outcome === 'rewarded') {
           on.rewarded();
           on.closed();
-        } else if (outcome === 'closed') on.closed();
+        } else if (outcome === 'closed' || outcome === 'slow') {
+          slow = outcome === 'slow';
+          on.closed();
+        }
         else if (outcome === 'failed') on.failed();
         else on.unavailable();
       });
