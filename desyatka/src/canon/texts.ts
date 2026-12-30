@@ -16,6 +16,9 @@ const ru = {
   noHint: 'Продолжить без совета',
   noAd: 'Реклама сейчас недоступна. Партия сохранена, можно попробовать ещё раз.',
   noAdHint: 'Реклама сейчас недоступна. Можно играть дальше или попробовать ещё раз.',
+  adLoading: 'Загружаем рекламу',
+  adLoadingText: 'Партия сохранена и ждёт вас.',
+  dontWait: 'Не ждать',
   testTitle: 'Тестовая реклама',
   testText: 'Это проверка вместо ролика: без сети и без дохода. Выберите, чем закончился просмотр.',
   testRewarded: 'Досмотрено, награда',
@@ -23,6 +26,7 @@ const ru = {
   testNoFill: 'Рекламы нет',
   testOffline: 'Нет интернета',
   testFailed: 'Ошибка ролика',
+  testSlow: 'Следующая не загрузится',
 };
 
 export type CanonStrings = typeof ru;
@@ -44,6 +48,9 @@ const en: CanonStrings = {
   noHint: 'Continue without hint',
   noAd: 'No ad is available right now. Your game is saved, you can try again.',
   noAdHint: 'No ad is available right now. You can play on or try again.',
+  adLoading: 'Loading the ad',
+  adLoadingText: 'Your game is saved and waiting.',
+  dontWait: 'Do not wait',
   testTitle: 'Test ad',
   testText: 'This is a test instead of a video: no network, no income. Choose how the viewing ended.',
   testRewarded: 'Watched, reward',
@@ -51,6 +58,7 @@ const en: CanonStrings = {
   testNoFill: 'No ad to show',
   testOffline: 'No internet',
   testFailed: 'Video error',
+  testSlow: 'Next one will not load',
 };
 
 export const canonTexts = { ru, en };

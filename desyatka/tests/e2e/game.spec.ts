@@ -316,6 +316,26 @@ test('добавление за рекламу: закрытый ролик и �
   expect(await saved(page, 'game')).toMatchObject({ extra: 1 });
 });
 
+test('долгая загрузка рекламы: «Не ждать» и «Назад» возвращают к выбору, иначе партия возвращается сама', async ({ page }) => {
+  test.setTimeout(60_000);
+  await toDeadEnd(page);
+  const loading = page.getByRole('dialog', { name: 'Загружаем рекламу' });
+  for (const leave of [() => button(page, 'Не ждать').tap(), () => page.keyboard.press('Escape'), null]) {
+    await button(page, 'Посмотреть рекламу и продолжить').tap();
+    await button(page, 'Следующая не загрузится').tap();
+    await page.waitForTimeout(450);
+    await button(page, 'Посмотреть рекламу и продолжить').tap();
+    await expect(loading).toBeVisible();
+    await leave?.();
+    await expect(loading).toHaveCount(0, { timeout: 20_000 });
+    await expect(page.locator('.stuck')).toContainText(leave ? 'Пар нет' : 'Реклама сейчас недоступна');
+    await page.waitForTimeout(450);
+  }
+  await button(page, 'Посмотреть рекламу и продолжить').tap();
+  await watchAd(page);
+  expect(await saved(page, 'game')).toMatchObject({ extra: 1 });
+});
+
 test('перезапуск посреди ролика партию не портит, рекламу не включает; награда записана сразу', async ({ page }) => {
   await toDeadEnd(page);
   const before = await look(page);

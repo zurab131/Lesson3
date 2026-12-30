@@ -600,17 +600,16 @@ export class DesyatkaApp {
 
   /** Ролик начинается только отсюда, то есть после нажатия игрока. Награда записана сразу по подтверждению. */
   private async watchAd(reward: Placement): Promise<void> {
-    const { session, canon, text: t } = this;
-    const { admob } = this.platform;
+    const { session, canon } = this;
     if (!session || !session.needs(reward)) return;
     const id = this.platform.createId();
     // hold() сохраняет партию до показа: если игру закроют, награды нет, но поле цело.
     this.hold();
-    const cancel = () => admob?.cancel();
-    if (admob) this.openSheet(t.adLoading, cancel, h('div', { class: 'menu' }, h('button', { class: 'button quiet', onclick: cancel }, t.adCancel)));
-    const result = await this.ads.request(reward, () => {
+    const wait = this.ads.request(reward, () => {
       if (this.session === session && session.redeem(reward, id)) this.saveGame();
     });
+    if (this.ads.state === 'loading') this.showAdLoading();
+    const result = await wait;
     if (result === 'busy' || this.session !== session || this.screen !== 'game') return;
     const noAd = result === 'unavailable' || result === 'failed';
     if (result !== 'rewarded' && reward === 'extra_hint') {
@@ -622,10 +621,16 @@ export class DesyatkaApp {
     else this.gameScreen?.offerChance(noAd ? canon.noAd : '');
   }
 
+  private showAdLoading(): void {
+    const { canon } = this;
+    const stop = () => this.ads.stopWaiting();
+    this.openSheet(canon.adLoading, stop, h('p', { class: 'hint', role: 'status' }, canon.adLoadingText), h('div', { class: 'menu' }, h('button', { class: 'button quiet', onclick: stop }, canon.dontWait)));
+  }
+
   /** Пробное окно вместо ролика, есть только в пробной сборке. Каждая кнопка — один из исходов настоящей рекламы. */
   private openTestAd(answer: (outcome: TestOutcome) => void): void {
     const { canon } = this;
-    const labels = { rewarded: canon.testRewarded, closed: canon.testClosed, noFill: canon.testNoFill, offline: canon.testOffline, failed: canon.testFailed };
+    const labels = { rewarded: canon.testRewarded, closed: canon.testClosed, noFill: canon.testNoFill, offline: canon.testOffline, failed: canon.testFailed, slow: canon.testSlow };
     const end = (outcome: TestOutcome) => () => {
       this.dismissSheet();
       answer(outcome);

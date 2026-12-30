@@ -109,6 +109,54 @@ describe('добровольная реклама', () => {
     expect(await video).toBe('rewarded');
   });
 
+  it('ролик, который загрузился слишком поздно, не начинается', async () => {
+    const r = rig();
+    const wait = r.ask();
+    vi.advanceTimersByTime(LOAD_LIMIT_MS);
+    expect(await wait).toBe('unavailable');
+    r.on.ready();
+    expect(r.on.showing()).toBe(false);
+    expect(r.ads.state).toBe('unavailable');
+    const next = r.ask();
+    expect(r.on.showing(), 'новый запрос живой').toBe(true);
+    r.on.closed();
+    await next;
+  });
+
+  it('«Не ждать» отпускает сразу, начатый ролик не прерывает', async () => {
+    const r = rig();
+    r.ads.stopWaiting();
+    const wait = r.ask();
+    r.on.ready();
+    r.ads.stopWaiting();
+    expect(await wait).toBe('cancelled');
+    expect(r.on.showing()).toBe(false);
+    const video = r.ask();
+    expect(r.on.showing()).toBe(true);
+    r.ads.stopWaiting();
+    expect(await settled(video)).toBeNull();
+    r.on.rewarded();
+    r.on.closed();
+    expect(await video).toBe('rewarded');
+    expect(r.prize).toHaveBeenCalledTimes(1);
+  });
+
+  it('пока открыто окно согласия, время не идёт; после него отсчёт сначала', async () => {
+    const r = rig();
+    const wait = r.ask();
+    vi.advanceTimersByTime(LOAD_LIMIT_MS - 1);
+    r.on.consent(true);
+    vi.advanceTimersByTime(LOAD_LIMIT_MS * 10);
+    expect(await settled(wait)).toBeNull();
+    r.on.consent(false);
+    vi.advanceTimersByTime(LOAD_LIMIT_MS - 1);
+    expect(await settled(wait)).toBeNull();
+    vi.advanceTimersByTime(1);
+    expect(await wait).toBe('unavailable');
+    r.on.consent(false);
+    expect(r.on.showing()).toBe(false);
+  });
+
   it('поломка адаптера — не поломка игры', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const ads = new RewardedAds({ show: () => { throw new Error('нет сервисов'); } });
@@ -123,7 +171,7 @@ describe('добровольная реклама', () => {
       const ads = new RewardedAds(testAds((_, answer) => { answer(outcome); answer('rewarded'); }));
       results.push([await ads.request('extra_hint', prize), prize.mock.calls.length]);
     }
-    expect(results).toEqual([['rewarded', 1], ['cancelled', 0], ['unavailable', 0], ['unavailable', 0], ['failed', 0]]);
+    expect(results).toEqual([['rewarded', 1], ['cancelled', 0], ['unavailable', 0], ['unavailable', 0], ['failed', 0], ['cancelled', 0]]);
   });
 
   it('в магазинной сборке тестового окна нет, купить нельзя', async () => {
