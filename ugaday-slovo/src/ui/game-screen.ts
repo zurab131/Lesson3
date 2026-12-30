@@ -1,9 +1,10 @@
 import { Gallows } from '../art/gallows';
 import { wall } from '../art/yard';
+import type { AdResult, Placement } from '../canon/ads';
+import { canonTexts, type CanonStrings } from '../canon/texts';
 import { CLUES, TRIES, triesLeft } from '../engine/game';
 import { formatTime, modeName, type Strings } from '../i18n';
 import type { Cue } from '../platform/feedback';
-import type { Prize, RewardResult } from '../platform/rewards';
 import type { Session } from '../state/session';
 import { hasEffects, type Settings } from '../state/settings';
 import { entryOf, type Entry } from '../words';
@@ -25,8 +26,11 @@ export interface GameHandlers {
   /** Итог на экране. */
   ended(): void;
   again(): void;
-  /** Показывает рекламу и отвечает, чем она кончилась. */
-  watchAd(prize: Prize): Promise<RewardResult>;
+  /** Показывает рекламу. Награда уже выдана и записана, если ответ `rewarded`. */
+  watchAd(prize: Placement): Promise<AdResult>;
+  /** Окно выбора: поле под ним стоит на паузе. `back` — кнопка «Назад» телефона. */
+  offer(title: string, message: string, back: () => void, buttons: HTMLElement[]): void;
+  closeOffer(): void;
 }
 
 export interface Ending {
@@ -45,6 +49,7 @@ const MESSAGE_MS = 2600;
 
 export class GameScreen {
   readonly element: HTMLElement;
+  private readonly canon: CanonStrings;
   private readonly entry: Entry;
   private readonly word: WordView;
   private readonly keyboard: Keyboard;
@@ -54,7 +59,7 @@ export class GameScreen {
   private readonly stage: HTMLElement;
   private readonly dock = h('div', { class: 'dock' });
   private readonly time = h('span', { class: 'timer', id: 'time' });
-  private readonly left = h('span', { class: 'left', id: 'left', role: 'img' });
+  private readonly left = h('span', { class: 'hearts', id: 'left', role: 'img' });
   private readonly caption = h('p', { class: 'caption', role: 'status' });
   private readonly hint: HTMLButtonElement;
   private readonly actions: HTMLElement;
@@ -74,10 +79,11 @@ export class GameScreen {
     private readonly on: GameHandlers,
   ) {
     const t = text;
+    this.canon = canonTexts[session.lang];
     this.entry = entryOf(session.lang, session.game.puzzle.word);
     this.word = new WordView(t, this.entry.word);
     this.keyboard = new Keyboard(t, session.lang, (letter) => this.guess(letter));
-    this.hint = h('button', { class: 'button hint-key', onclick: () => this.takeHint() }, icon('bulb'), h('span', { class: 'label' }, t.hint), h('small', { 'aria-hidden': 'true' }), icon('play'));
+    this.hint = h('button', { class: 'button hint-key hint-button', onclick: () => this.takeHint() }, icon('bulb'), h('span', { class: 'label' }, t.hint), h('small', { role: 'img' }));
     this.actions = h('div', { class: 'actions' }, this.keyboard.element, this.hint);
     this.stage = h('div', { class: 'stage' }, this.drawing.element, this.word.element, this.clue);
     this.element = h(
@@ -100,9 +106,13 @@ export class GameScreen {
     this.clockTimer = window.setInterval(() => this.tick(), 250);
     this.render();
     if (session.isFinished) this.showResult();
-    else if (session.status === 'stuck') this.offerChance();
     else this.showActions();
     this.showCaption();
+  }
+
+  /** Экран уже показан: если попытки кончились ещё до закрытия игры, выбор снова на месте. */
+  opened(): void {
+    if (this.session.status === 'stuck') this.offerChance();
   }
 
   layout(): void {
@@ -137,7 +147,7 @@ export class GameScreen {
     const { game } = session;
     const hit = game.puzzle.word.includes(letter);
     this.render();
-    if (hit) this.opened(letter);
+    if (hit) this.shine(letter);
     else if (triesLeft(game) > 0) this.on.cue('miss');
     this.on.changed();
     if (this.concluded()) return;
@@ -145,7 +155,7 @@ export class GameScreen {
   }
 
   /** Буква встала на свои места: тихий сигнал и щепотка блёсток. */
-  private opened(letter: string): void {
+  private shine(letter: string): void {
     this.on.cue(this.session.isFinished ? 'win' : 'hit');
     this.effects?.sparkle(this.word.centers(letter, this.element).map((spot) => ({ ...spot, delay: 0 })), 34);
   }
@@ -174,7 +184,7 @@ export class GameScreen {
     }
     this.render();
     if (move === '?') this.on.cue('clue');
-    else this.opened(move.slice(1));
+    else this.shine(move.slice(1));
     this.on.changed();
     if (this.concluded()) return;
     this.say(move === '?' ? (session.game.clues === CLUES ? t.exactShown : t.foggyShown) : `${t.letterShown}: ${move.slice(1)}`);
@@ -182,57 +192,51 @@ export class GameScreen {
 
   /** Рисунок закончен: стереть палочку за рекламу или остановиться. Решает только игрок. */
   private offerChance(noAd = false): void {
-    const { text: t, session, on } = this;
+    const { canon: c, session, on } = this;
     this.showCaption();
     const end = () => {
       if (this.watching) return;
+      on.closeOffer();
       session.giveUp();
       on.cue('over');
       on.changed();
       this.finish();
     };
-    const card = this.choice('stuck', noAd ? t.noAdStuck : t.stuck, [
-      h('button', { class: 'button primary', onclick: () => void this.earn('try') }, icon('play'), h('span', {}, t.tryForAd)),
-      h('button', { class: 'button quiet', onclick: end }, t.giveUp),
+    on.offer(c.noHearts, noAd ? c.noAd : c.noHeartsText, on.back, [
+      h('button', { class: 'button primary', onclick: () => void this.earn('continue_game') }, icon('play'), h('span', {}, c.tryForAd)),
+      h('button', { class: 'button quiet', onclick: end }, c.giveUp),
     ]);
-    this.guard(card);
   }
 
   private offerHint(noAd = false): void {
-    const { text: t } = this;
-    this.choice('advice', noAd ? t.noAdHint : t.noHints, [
-      h('button', { class: 'button primary', onclick: () => void this.earn('hint') }, icon('play'), h('span', {}, t.hintForAd)),
-      h('button', { class: 'button quiet', onclick: () => this.showActions() }, t.noHint),
+    const { canon: c, on } = this;
+    on.offer(c.noHints, noAd ? c.noAdHint : c.noHintsText, on.closeOffer, [
+      h('button', { class: 'button primary', onclick: () => void this.earn('extra_hint') }, icon('play'), h('span', {}, c.hintForAd)),
+      h('button', { class: 'button quiet', onclick: on.closeOffer }, c.noHint),
     ]);
   }
 
-  private async earn(prize: Prize): Promise<void> {
-    const { session, on } = this;
-    const ticket = session.ask(prize);
-    if (!ticket || this.watching) return;
+  private async earn(prize: Placement): Promise<void> {
+    const { on } = this;
+    if (this.watching) return;
     this.watching = true;
     const result = await on.watchAd(prize);
+    const noAd = result === 'unavailable' || result === 'failed';
     this.watching = false;
-    if (result === 'earned' && session.redeem(ticket)) {
-      on.changed();
-      this.showActions();
+    // Пока шёл ролик, игрок мог уйти с этого экрана.
+    if (!this.element.isConnected) return;
+    if (result === 'rewarded') {
+      on.closeOffer();
       this.render();
-      if (prize === 'hint') this.takeHint();
+      // Второе касание кнопки ролика не должно назвать букву под ней.
+      this.guard(this.dock);
+      if (prize === 'extra_hint') this.takeHint();
       else on.cue('hit');
-    } else if (prize === 'try') {
-      this.offerChance(result === 'unavailable');
+    } else if (prize === 'continue_game') {
+      this.offerChance(noAd);
     } else {
-      this.offerHint(result === 'unavailable');
+      this.offerHint(noAd);
     }
-  }
-
-  /** Карточка выбора на месте букв. Место для покупки «Играть без рекламы» — перед последней кнопкой. */
-  private choice(kind: 'advice' | 'stuck', message: string, buttons: HTMLElement[]): HTMLElement {
-    clear(this.dock);
-    const card = h('section', { class: `choice ${kind}` }, h('p', { role: 'status' }, message), h('div', { class: 'menu' }, ...buttons));
-    this.dock.append(card);
-    buttons[0]!.focus({ preventScroll: true });
-    return card;
   }
 
   private finish(): void {
@@ -274,8 +278,8 @@ export class GameScreen {
     const buttons = fresh
       ? [h('button', { class: 'button quiet', onclick: on.back }, t.home), h('button', { class: 'button primary', onclick: on.next }, t.otherWord)]
       : won
-        ? [h('button', { class: 'button quiet', onclick: on.again }, t.again), h('button', { class: 'button primary', onclick: on.next }, next)]
-        : [h('button', { class: 'button quiet', onclick: on.back }, t.home), h('button', { class: 'button primary', onclick: on.again }, t.again)];
+        ? [h('button', { class: 'button quiet', onclick: on.again }, canonTexts[session.lang].again), h('button', { class: 'button primary', onclick: on.next }, next)]
+        : [h('button', { class: 'button quiet', onclick: on.back }, t.home), h('button', { class: 'button primary', onclick: on.again }, canonTexts[session.lang].again)];
     const story = h('p', { class: 'story' }, entry.exact);
     const result = h('section', { class: `result ${won ? 'won' : 'lost'}` }, heading, details, story, h('div', { class: 'pair' }, ...buttons));
     clear(this.dock);
@@ -292,15 +296,8 @@ export class GameScreen {
     window.setTimeout(() => panel.classList.remove('guarded'), GUARD_MS);
   }
 
-  /** «Назад» телефона сначала закрывает предложение совета. */
-  closeOnBack(): boolean {
-    if (!this.dock.querySelector('.advice')) return false;
-    this.showActions();
-    return true;
-  }
-
   private render(): void {
-    const { session, text: t, entry } = this;
+    const { session, text: t, canon: c, entry } = this;
     const { game, hintsLeft, status, isFinished } = session;
     this.word.render(game.found, isFinished, this.calm);
     this.keyboard.render(game.found, game.missed);
@@ -308,13 +305,15 @@ export class GameScreen {
     clear(this.clue);
     const clue = isFinished || game.clues === 1 ? entry.foggy : game.clues === CLUES ? entry.exact : t.noClue;
     this.clue.append(h('strong', {}, t.wordThemes[entry.theme]), h('span', { class: game.clues === 0 && !isFinished ? 'none' : '' }, clue));
-    this.hint.querySelector('small')!.textContent = hintsLeft > 0 ? String(hintsLeft) : '';
-    this.hint.querySelector('.icon-play')!.classList.toggle('shown', hintsLeft <= 0);
-    this.hint.setAttribute('aria-label', `${t.hint}, ${hintsLeft > 0 ? `${t.leftHints} ${hintsLeft}` : t.forAd}`);
+    const badge = this.hint.querySelector('small')!;
+    // Не replaceChildren: его нет в WebView старше Chrome 86.
+    clear(badge);
+    badge.append(hintsLeft > 0 ? String(hintsLeft) : icon('play'));
+    badge.setAttribute('aria-label', hintsLeft > 0 ? `${c.hintsLeft} ${hintsLeft}` : c.forAd);
     const left = triesLeft(game);
     this.left.textContent = String(left);
     this.left.prepend(icon('heart'));
-    this.left.setAttribute('aria-label', `${t.triesLeft} ${left}`);
+    this.left.setAttribute('aria-label', `${c.hearts}: ${left} ${c.of} ${TRIES}`);
     if (!this.caption.classList.contains('message')) this.showCaption();
     this.tick();
   }

@@ -1,13 +1,13 @@
 import * as fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
-import { hiddenLetters } from '../../src/engine/game';
+import { hiddenLetters, triesLeft } from '../../src/engine/game';
 import { LEVEL_COUNT, TIER_COUNT, type Mode } from '../../src/levels';
-import { askReward, type RewardEvents } from '../../src/platform/rewards';
+import type { Placement } from '../../src/canon/ads';
 import { QueuedWriter } from '../../src/platform/storage';
 import { parseFree, recordWin, skipFree } from '../../src/state/free';
 import { isUnlocked, nextLevel, parseProgress, recordLevel, starCount } from '../../src/state/progress';
 import { parseGame, serializeGame } from '../../src/state/save';
-import { MAX_EXTRA, Session } from '../../src/state/session';
+import { Session } from '../../src/state/session';
 import { DEFAULT_SETTINGS, parseSettings } from '../../src/state/settings';
 import { ALPHABET, type Lang } from '../../src/words';
 
@@ -33,7 +33,7 @@ const stuck = (id = 'id', clock = () => 0) => {
   while (session.status === 'playing') miss(session);
   return session;
 };
-const reward = (session: Session, prize: 'try' | 'hint') => session.redeem(session.ask(prize)!);
+const reward = (session: Session, prize: Placement) => session.redeem(session.ask(prize, 'op')!);
 
 const anyMode: fc.Arbitrary<Mode> = fc.oneof(
   fc.integer({ min: 0, max: LEVEL_COUNT - 1 }).map(level),
@@ -46,9 +46,9 @@ describe('сохранение', () => {
       fc.property(fc.constantFrom<Lang>('ru', 'en'), anyMode, fc.array(fc.nat(99), { maxLength: 40 }), (lang, mode, picks) => {
         const session = start(mode, () => 0, lang);
         for (const pick of picks) {
-          if (session.status === 'stuck') reward(session, 'try');
+          if (session.status === 'stuck') reward(session, 'continue_game');
           else if (session.isFinished) break;
-          else if (pick < 12) expect(session.useHint() !== null || reward(session, 'hint')).toBe(true);
+          else if (pick < 12) expect(session.useHint() !== null || reward(session, 'extra_hint')).toBe(true);
           else if (pick < 80) session.guess(ALPHABET[lang][pick % ALPHABET[lang].length]!);
           else miss(session);
         }
@@ -130,7 +130,7 @@ describe('партия', () => {
     hinted.useHint();
     expect(hinted.isClean).toBe(false);
     const helped = stuck();
-    reward(helped, 'try');
+    reward(helped, 'continue_game');
     win(helped);
     expect([helped.status, helped.isClean]).toEqual(['won', false]);
   });
@@ -138,22 +138,52 @@ describe('партия', () => {
   it('три совета бесплатны, дальше каждый за рекламу', () => {
     const session = start({ kind: 'free', tier: 3, index: 0 });
     expect([session.useHint(), session.useHint()]).toEqual(['?', '?']);
-    expect(session.ask('hint'), 'пока советы есть, просить нечего').toBeNull();
+    expect(session.ask('extra_hint', 'op'), 'пока советы есть, просить нечего').toBeNull();
     expect(session.useHint()).toMatch(/^!/);
     expect([session.hintsLeft, session.useHint()]).toEqual([0, null]);
-    const ticket = session.ask('hint')!;
+    const ticket = session.ask('extra_hint', 'op')!;
     expect([session.redeem(ticket), session.redeem(ticket), session.hintsLeft]).toEqual([true, false, 1]);
     expect(session.useHint()).toMatch(/^!/);
   });
 
-  it('палочку стирают не больше трёх раз, потом партия кончается', () => {
+  it('продолжать можно без предела, каждая реклама — одна попытка', () => {
     const session = stuck();
-    for (let i = 0; i < MAX_EXTRA; i++) {
+    let more = 0;
+    while ([...ALPHABET.ru].some((l) => !session.game.puzzle.word.includes(l) && !session.game.missed.includes(l))) {
       expect(session.status).toBe('stuck');
-      expect(reward(session, 'try')).toBe(true);
+      expect(reward(session, 'continue_game')).toBe(true);
+      expect(triesLeft(session.game)).toBe(1);
       miss(session);
+      more++;
+      expect(round(session), 'партия читается после любого числа продолжений').toEqual(session.snapshot());
     }
-    expect([session.status, session.isFinished, session.ask('try')]).toEqual(['lost', true, null]);
+    expect(more).toBeGreaterThan(10);
+    expect([session.status, session.isFinished]).toEqual(['stuck', false]);
+  });
+
+  it('поздняя и повторная награда ничего не дают, метка ролика переживает запись, награда — нет', () => {
+    const session = stuck();
+    const old = session.ask('continue_game', 'первый')!;
+    const fresh = session.ask('continue_game', 'второй')!;
+    expect(session.redeem(old)).toBe(false);
+    const saved = round(session)!;
+    expect(saved.pending).toEqual(fresh);
+    const again = Session.restore(saved, () => 0);
+    expect([again.redeem(fresh), again.status, again.game.extra]).toEqual([false, 'stuck', 0]);
+    session.forget();
+    expect(session.redeem(fresh)).toBe(false);
+    const good = session.ask('continue_game', 'третий')!;
+    expect([session.redeem(good), session.redeem(good), session.game.extra]).toEqual([true, false, 1]);
+  });
+
+  it('партия прошлой версии 0.1.x открывается без потерь', () => {
+    const session = start();
+    hit(session);
+    miss(session);
+    session.useHint();
+    const { pending: _, ...old } = JSON.parse(serializeGame(session.snapshot())) as Record<string, unknown>;
+    expect(parseGame(JSON.stringify({ ...old, v: 1 }))).toEqual(session.snapshot());
+    expect(parseGame(JSON.stringify({ ...old, pending: { id: 5 } }))!.pending).toBeNull();
   });
 
   it('закончить можно только когда рисунок готов; запрос чужой партии не действует', () => {
@@ -161,33 +191,10 @@ describe('партия', () => {
     session.giveUp();
     expect(session.isFinished).toBe(false);
     const [end, other] = [stuck(), stuck('other')];
-    const late = end.ask('try')!;
+    const late = end.ask('continue_game', 'op')!;
     expect(other.redeem(late)).toBe(false);
     end.giveUp();
     expect([end.redeem(late), end.status]).toEqual([false, 'lost']);
-  });
-});
-
-describe('награда за рекламу', () => {
-  it('ответ один, сколько бы событий ни прислал ролик', async () => {
-    const run = (play: (on: RewardEvents) => void) => askReward({ show: (_, on) => play(on) }, 'try');
-    expect(await run((on) => { on.earned(); on.earned(); on.closed(); on.closed(); on.unavailable(); })).toBe('earned');
-    expect(await run((on) => { on.closed(); on.earned(); on.closed(); })).toBe('closed');
-    expect(await run((on) => { on.unavailable(); on.earned(); on.closed(); })).toBe('unavailable');
-    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    expect(await run(() => { throw new Error('нет сети'); })).toBe('unavailable');
-  });
-
-  it('пока ролик не закрыт, ответа нет', async () => {
-    let on!: RewardEvents;
-    let answer = '';
-    const wait = askReward({ show: (_, events) => (on = events) }, 'hint').then((result) => (answer = result));
-    on.earned();
-    await Promise.resolve();
-    expect(answer).toBe('');
-    on.closed();
-    await wait;
-    expect(answer).toBe('earned');
   });
 });
 

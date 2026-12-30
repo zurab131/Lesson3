@@ -2,9 +2,11 @@ import { hintsUsed, replay, type Game, type Move } from '../engine/game';
 import { FIRST_DAILY, LEVEL_COUNT, modePuzzle, TIER_COUNT, type Mode } from '../levels';
 import { isDay } from '../levels/days';
 import type { Lang } from '../words';
-import { FREE_HINTS, IDLE_LIMIT_MS, MAX_EXTRA } from './session';
+import { FREE_HINTS } from '../canon/rules';
+import { IDLE_LIMIT_MS, type Ticket } from './session';
 
-export const SAVE_VERSION = 1;
+/** 2: метка ролика, начатого перед закрытием игры. Партии версии 1 открываются как прежде. */
+export const SAVE_VERSION = 2;
 
 export interface SavedGame {
   game: Game;
@@ -13,6 +15,8 @@ export interface SavedGame {
   /** Своя метка каждой партии. */
   id: string;
   hintExtra: number;
+  /** Ролик, который смотрели в момент записи. Награды по нему нет, сам он не запускается. */
+  pending: Ticket | null;
   elapsedMs: number;
   /** Время с последнего хода; `null` — ходов не было. */
   idleMs: number | null;
@@ -46,16 +50,23 @@ function parseMode(raw: unknown): Mode | null {
 
 const isMove = (v: unknown): v is Move => typeof v === 'string' && /^(\?|!?[A-ZА-Я])$/.test(v);
 
+/** Испорченная метка ролика партии не портит. */
+function parseTicket(raw: unknown): Ticket | null {
+  const { id, game, prize, after } = (raw ?? {}) as Record<string, unknown>;
+  if (typeof id !== 'string' || typeof game !== 'string' || !isCount(after)) return null;
+  return prize === 'continue_game' || prize === 'extra_hint' ? { id, game, prize, after } : null;
+}
+
 function validate(raw: unknown): SavedGame | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const s = raw as Record<string, unknown>;
   const { lang } = s;
   const mode = parseMode(s.mode);
-  if (s.v !== SAVE_VERSION || typeof s.id !== 'string' || !mode || (lang !== 'ru' && lang !== 'en')) return null;
+  if ((s.v !== 1 && s.v !== SAVE_VERSION) || typeof s.id !== 'string' || !mode || (lang !== 'ru' && lang !== 'en')) return null;
 
   const puzzle = modePuzzle(lang, mode);
   if (s.word !== puzzle.word) return null;
-  if (!isCount(s.extra) || s.extra > MAX_EXTRA || !Array.isArray(s.moves) || !s.moves.every(isMove)) return null;
+  if (!isCount(s.extra) || !Array.isArray(s.moves) || !s.moves.every(isMove)) return null;
   const game = replay(puzzle, s.extra, s.moves);
   if (!game) return null;
 
@@ -65,5 +76,5 @@ function validate(raw: unknown): SavedGame | null {
   if (idleMs === null) {
     if (elapsedMs > 0 || s.moves.length > 0) return null;
   } else if (typeof idleMs !== 'number' || !(idleMs >= 0 && idleMs <= IDLE_LIMIT_MS)) return null;
-  return { game, lang, mode, id: s.id, hintExtra, elapsedMs, idleMs };
+  return { game, lang, mode, id: s.id, hintExtra, pending: parseTicket(s.pending), elapsedMs, idleMs };
 }

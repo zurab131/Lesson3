@@ -63,11 +63,11 @@ async function shots(theme, lang, size = [393, 780], short = false) {
   for (const l of [...letters].filter((l) => !hard.includes(l)).slice(0, 9)) await key(l);
   await page.waitForTimeout(600);
   await shot('8-stuck');
-  await page.locator('.stuck .quiet').tap();
+  await page.locator('.sheet:not(.guarded) .quiet').tap();
   await shot('9-lost');
   if (!short) {
     await back();
-    for (const [i, name] of [[1, '10-daily'], [3, '11-album'], [4, '12-medals'], [5, '13-library']]) {
+    for (const [i, name] of [[1, '10-daily'], [4, '11-album'], [5, '12-medals'], [3, '13-library']]) {
       await menu(i);
       await shot(name);
       await back();

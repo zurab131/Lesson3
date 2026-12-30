@@ -25,8 +25,8 @@ export function markTiles(x: number, y: number, size: number, color: string, rai
   return [at(0, 0.25, color), at(0, 1.48, color), at(1.23, 1.48, color), at(1.28, -0.04, raised)];
 }
 
-/** Значок игры на холсте 512: рисунок мелом на зелёной доске. Каждая линия — путь, толщина и цвет. */
-export const ICON_BACK = '#2F5540';
+/** Значок игры на холсте 512: рисунок мелом на цвете игры из брендбука. Каждая линия — путь, толщина и цвет. */
+export const ICON_BACK = '#A25575';
 export const ICON_LINES: readonly { readonly d: string; readonly width: number; readonly color: string }[] = [
   { d: 'M152 366Q148 220 151 76M104 367Q160 362 226 367M138 80Q230 75 322 79M152 138Q180 108 208 82', width: 20, color: '#F7F1E5' },
   { d: 'M316 80Q318 100 316 122', width: 12, color: '#FFD1A4' },
@@ -52,5 +52,5 @@ export function iconSvg(): string {
 export function logoSvg(onDark: boolean): string {
   const color = onDark ? BRAND.paper : BRAND.ink;
   const mark = markTiles(24, 14 + 11.157 - 0.25 * 44.628, 44.628, color, BRAND.coral);
-  return `<svg viewBox="0 0 690 145" aria-hidden="true">${tilesSvg(mark)}<path fill="${color}" d="${WORDMARK}"/></svg>`;
+  return `<svg viewBox="0 0 690 145" aria-hidden="true"><title>GRIDMORO</title>${tilesSvg(mark)}<path fill="${color}" d="${WORDMARK}"/></svg>`;
 }

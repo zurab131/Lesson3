@@ -1,5 +1,8 @@
 import { wholeDrawing } from '../art/gallows';
 import { homeScene } from '../art/yard';
+import { chooseAds, RewardedAds, testAds, type AdResult, type Placement, type TestOutcome } from '../canon/ads';
+import { noStore } from '../canon/entitlement';
+import { canonTexts } from '../canon/texts';
 import { dictionaries, fill, formatDay, formatTime, modeName, resolveLanguage, type Strings } from '../i18n';
 import { LEVEL_COUNT, PICTURE_SIZE, TIER_COUNT, type Mode } from '../levels';
 import { localDay, utcDay } from '../levels/days';
@@ -8,7 +11,6 @@ import { libraryIcons, libraryView } from '../library/view';
 import type { Cue, Feedback } from '../platform/feedback';
 import { TRACKS } from '../platform/music';
 import type { Lifecycle } from '../platform/lifecycle';
-import { askReward, type Prize, type RewardEvents, type RewardResult, type RewardSource } from '../platform/rewards';
 import { QueuedWriter, type KeyValueStore } from '../platform/storage';
 import {
   addPlay,
@@ -56,12 +58,11 @@ export interface AppPlatform {
 
 type Toggle = 'sound' | 'vibration' | 'showTimer' | 'reduceMotion';
 /** Сколько секунд длится пробная реклама. */
-const AD_SECONDS = 5;
 type Screen = 'home' | 'tiers' | 'levels' | 'daily' | 'album' | 'medals' | 'library-page' | 'game';
 
 /** Номер этой игры в каталоге серии. */
 const GAME_ID = 'g006';
-/** В сборке для магазина — false: игры с отметкой «Скоро» исчезнут с полки. */
+/** В сборке для магазина — false: с полки исчезнут невышедшие игры, а пробного окна вместо рекламы не будет. */
 const TEST_BUILD = true;
 
 /** Успехи на одном языке. Русские и английские слова разные, поэтому и дорога у каждого языка своя. */
@@ -89,8 +90,8 @@ export class UgadaySlovoApp {
   private trying = false;
   private gameScreen: GameScreen | null = null;
   private screen: Screen = 'home';
-  /** Пробное окно вместо рекламы. Настоящий источник заменит только его. */
-  private readonly rewards: RewardSource = { show: (_, on) => this.showTestAd(on) };
+  /** Пробное окно вместо рекламы. AdMob заменит только его. */
+  private readonly ads = new RewardedAds(chooseAds(TEST_BUILD, testAds((_, answer) => this.showTestAd(answer))));
   private sheet: { element: HTMLElement; back: () => void; from: Element | null } | null = null;
 
   constructor(private readonly root: HTMLElement, private readonly platform: AppPlatform) {
@@ -274,8 +275,8 @@ export class UgadaySlovoApp {
         button(t.journey, () => this.showLevels(), `${doneCount(progress)} / ${LEVEL_COUNT}`, started ? '' : 'primary'),
         button(t.daily, () => this.showDaily(), today in daily ? t.dailyDone : formatDay(today, t.locale)),
         button(t.play, () => this.showTiers(), free.last === null ? '' : t.tiers[free.last]),
-        h('div', { class: 'menu-row' }, button(t.album, () => this.showAlbum(), '', 'quiet'), button(t.medals, () => this.showMedals(), '', 'quiet')),
         h('button', { class: 'button shelf-button', onclick: () => this.showLibrary() }, libraryIcons(this.shelf), t.library),
+        h('div', { class: 'menu-row' }, button(t.album, () => this.showAlbum(), '', 'quiet'), button(t.medals, () => this.showMedals(), '', 'quiet')),
         h('div', { class: 'menu-row' }, button(t.settings, () => this.openSettings(), '', 'quiet'), button(t.help, () => this.openHelp(), '', 'quiet')),
       ),
     );
@@ -517,6 +518,8 @@ export class UgadaySlovoApp {
       ended: () => this.showFoundPicture(),
       again: () => this.startGame(mode),
       watchAd: (prize) => this.watchAd(prize),
+      offer: (title, message, back, buttons) => this.openOffer(title, message, back, buttons),
+      closeOffer: () => this.closePause(),
     });
     this.counted = session.elapsedMs;
     this.show('game', screen.element);
@@ -524,6 +527,7 @@ export class UgadaySlovoApp {
     screen.layout();
     session.resume();
     this.syncMusic();
+    screen.opened();
   }
 
   private gameChanged(): void {
@@ -570,7 +574,7 @@ export class UgadaySlovoApp {
     const next = hasNext ? t.next : mode.kind === 'daily' ? t.daily : t.journey;
     const [fresh] = this.won.medals;
     const medal = fresh ? `${t.medalNew} ${t.medalNames[fresh]}, ${t.grades[tierOf(awards, fresh)]}` : '';
-    if (status !== 'won') return { title: t.gameOver, note: medal, next };
+    if (status !== 'won') return { title: canonTexts[this.language].gameOver, note: medal, next };
     const title = mode.kind === 'daily' ? t.dailyWon : mode.kind === 'free' ? t.solved : doneCount(progress) < LEVEL_COUNT ? t.won : t.allDone;
     if (medal) return { title, note: medal, next };
     if (mode.kind === 'level') {
@@ -589,55 +593,71 @@ export class UgadaySlovoApp {
     this.cue('picture');
     this.openPicture(picture, this.text.pictureFound);
     // Касание, пропустившее ожидание, не должно сразу закрыть картину.
+    this.guardSheet();
+  }
+
+  /** Выбор «реклама или нет». Время, звук и поле стоят, пока игрок решает. */
+  private openOffer(title: string, message: string, back: () => void, buttons: HTMLElement[]): void {
+    this.countPlay();
+    this.session?.pause();
+    this.syncMusic();
+    // Над советом бесплатно не думают, а когда попытки кончились, слово видно: решать легче.
+    this.gameScreen?.cover(this.session?.status === 'playing');
+    this.openSheet(title, back, h('p', { class: 'hint', role: 'status' }, message), h('div', { class: 'menu' }, ...buttons));
+    // Касание, назвавшее последнюю букву, не должно нажать появившуюся кнопку.
+    this.guardSheet();
+  }
+
+  private guardSheet(): void {
     const panel = this.sheet!.element;
     panel.classList.add('guarded');
     window.setTimeout(() => panel.classList.remove('guarded'), 400);
   }
 
-  /** Пока ролик на экране, партия стоит: ни время, ни ходы не идут. */
-  private async watchAd(prize: Prize): Promise<RewardResult> {
-    const { session, gameScreen } = this;
-    this.countPlay();
-    session?.pause();
-    this.syncMusic();
-    gameScreen?.cover(true);
+  /** До показа партия записана вместе с меткой запроса, награда записывается в миг подтверждения. */
+  private async watchAd(prize: Placement): Promise<AdResult> {
+    const { session } = this;
+    if (!session) return 'cancelled';
+    const ticket = session.ask(prize, this.platform.createId());
+    if (!ticket) return 'cancelled';
     this.saveGame();
-    const result = await askReward(this.rewards, prize);
-    gameScreen?.cover(false);
-    session?.resume();
-    this.syncMusic();
-    return result;
+    let given = false;
+    const reward = () => {
+      given = session.redeem(ticket);
+      if (given && this.session === session) this.saveGame();
+    };
+    if (noStore.adFree) {
+      reward();
+      return 'rewarded';
+    }
+    const wait = this.ads.request(prize, reward);
+    if (this.ads.state === 'loading') this.showAdLoading();
+    const result = await wait;
+    session.forget();
+    if (this.session === session && this.screen === 'game') this.saveGame();
+    return result === 'rewarded' && !given ? 'cancelled' : result;
   }
 
-  private showTestAd(on: RewardEvents): void {
-    const t = this.text;
-    let left = AD_SECONDS;
-    const count = h('p', { class: 'ad-count', role: 'timer' }, String(left));
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === 'hidden') return;
-      left--;
-      count.textContent = left > 0 ? String(left) : '✓';
-      if (left > 0) return;
-      window.clearInterval(timer);
-      reward.disabled = false;
-    }, 1000);
-    const end = (...events: (keyof RewardEvents)[]) => {
-      window.clearInterval(timer);
-      this.dismissSheet();
-      for (const event of events) on[event]();
-    };
-    const reward = h('button', { class: 'button primary', disabled: true, onclick: () => end('earned', 'closed') }, t.adReward);
+  private showAdLoading(): void {
+    const t = canonTexts[this.language];
+    const stop = () => this.ads.stopWaiting();
+    this.openSheet(t.adLoading, stop, h('p', { class: 'hint', role: 'status' }, t.adLoadingText), h('div', { class: 'menu' }, h('button', { class: 'button quiet', onclick: stop }, t.dontWait)));
+  }
+
+  /** Окно для проверяющего вместо ролика. Каждая кнопка — один из исходов настоящей рекламы. */
+  private showTestAd(answer: (outcome: TestOutcome) => void): void {
+    const t = canonTexts[this.language];
+    const labels = { rewarded: t.testRewarded, closed: t.testClosed, noFill: t.testNoFill, offline: t.testOffline, failed: t.testFailed, slow: t.testSlow };
     this.openSheet(
-      t.adTitle,
-      () => end('closed'),
-      h('p', { class: 'hint' }, t.adHint),
-      count,
+      t.testTitle,
+      () => answer('closed'),
+      h('p', { class: 'hint' }, t.testText),
       h(
         'div',
-        { class: 'menu' },
-        reward,
-        h('button', { class: 'button quiet', onclick: () => end('closed') }, t.adSkip),
-        h('button', { class: 'button quiet', onclick: () => end('unavailable') }, t.adNone),
+        { class: 'menu test-ad' },
+        ...Object.entries(labels).map(([outcome, label]) =>
+          h('button', { class: `button ${outcome === 'rewarded' ? 'primary' : 'quiet'}`, onclick: () => answer(outcome as TestOutcome) }, label),
+        ),
       ),
     );
   }
@@ -856,7 +876,7 @@ export class UgadaySlovoApp {
   private handleBack(): void {
     if (this.sheet) this.sheet.back();
     else if (this.screen === 'game') {
-      if (!this.gameScreen?.closeOnBack()) this.leaveGame();
+      this.leaveGame();
     } else if (this.screen !== 'home') this.showHome();
     else this.platform.lifecycle.minimize();
   }

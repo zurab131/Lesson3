@@ -1,22 +1,19 @@
 import { adviceFor, apply, hintsUsed, newGame, eraseStick, statusOf, type Game, type Move } from '../engine/game';
 import { modePuzzle, type Mode } from '../levels';
-import type { Prize } from '../platform/rewards';
+import { hintsLeft } from '../canon/rules';
+import type { Placement } from '../canon/ads';
 import type { Lang } from '../words';
 import type { SavedGame } from './save';
-
-/** Бесплатные советы на слово. Каждый следующий — за просмотр рекламы. */
-export const FREE_HINTS = 3;
-
-/** Сколько раз палочку можно стереть за рекламу, когда рисунок закончен. Потом партия кончается. */
-export const MAX_EXTRA = 3;
 
 /** Столько время идёт без ходов, потом замирает до следующего хода. */
 export const IDLE_LIMIT_MS = 120_000;
 
 /** Право на одну награду: только этой партии и только за этот запрос. */
 export interface Ticket {
+  /** Метка запроса, у каждого своя. */
+  readonly id: string;
   readonly game: string;
-  readonly prize: Prize;
+  readonly prize: Placement;
   /** Сколько таких наград уже было. */
   readonly after: number;
 }
@@ -29,6 +26,8 @@ export class Session {
   private runningSince: number | null = null;
   private declined = false;
   private paused = false;
+  /** Ролик, который сейчас смотрят. После перезапуска не восстанавливается: награды по нему уже не будет. */
+  private pending: Ticket | null = null;
 
   private constructor(
     private current: Game,
@@ -61,11 +60,11 @@ export class Session {
 
   get status(): 'playing' | 'stuck' | 'won' | 'lost' {
     const status = statusOf(this.current);
-    return status === 'stuck' && (this.declined || this.current.extra >= MAX_EXTRA) ? 'lost' : status;
+    return status === 'stuck' && this.declined ? 'lost' : status;
   }
 
   get hintsLeft(): number {
-    return FREE_HINTS + this.hintExtra - hintsUsed(this.current);
+    return hintsLeft(hintsUsed(this.current), this.hintExtra);
   }
 
   /** Без советов и стёртых палочек. Только такая партия даёт звезду и рекорд времени. */
@@ -121,30 +120,42 @@ export class Session {
     return true;
   }
 
-  /** Запрос награды. Если просить не о чем, его нет. */
-  ask(prize: Prize): Ticket | null {
-    const needed = prize === 'try' ? this.status === 'stuck' : this.status === 'playing' && this.hintsLeft <= 0;
-    return needed ? { game: this.id, prize, after: this.given(prize) } : null;
+  /** Запрос награды. Если просить не о чем, его нет. Новый запрос отменяет прежний. */
+  ask(prize: Placement, id: string): Ticket | null {
+    if (!this.needs(prize)) return null;
+    this.pending = { id, game: this.id, prize, after: this.given(prize) };
+    return this.pending;
   }
 
   /** Выдаёт ровно одну попытку или один совет. Чужой, старый и уже использованный запрос ничего не даёт. */
   redeem(ticket: Ticket): boolean {
-    const { game, prize, after } = ticket;
-    if (game !== this.id || after !== this.given(prize) || !this.ask(prize)) return false;
-    if (prize === 'hint') this.hintExtra++;
+    const { pending } = this;
+    if (!pending || pending.id !== ticket.id || pending.game !== ticket.game || pending.after !== this.given(pending.prize) || !this.needs(pending.prize)) return false;
+    this.pending = null;
+    if (pending.prize === 'extra_hint') this.hintExtra++;
     else this.current = eraseStick(this.current);
     this.syncTimer();
     return true;
   }
 
-  private given(prize: Prize): number {
-    return prize === 'try' ? this.current.extra : this.hintExtra;
+  /** Ролик закрыт. Опоздавшая награда по нему уже ничего не даст. */
+  forget(): void {
+    this.pending = null;
+  }
+
+  private needs(prize: Placement): boolean {
+    return prize === 'continue_game' ? this.status === 'stuck' : this.status === 'playing' && this.hintsLeft === 0;
+  }
+
+  private given(prize: Placement): number {
+    return prize === 'continue_game' ? this.current.extra : this.hintExtra;
   }
 
   /** Игрок сам закончил игру. */
   giveUp(): void {
     if (this.status !== 'stuck') return;
     this.declined = true;
+    this.pending = null;
     this.syncTimer();
   }
 
@@ -166,6 +177,7 @@ export class Session {
       mode: this.mode,
       id: this.id,
       hintExtra: this.hintExtra,
+      pending: this.pending,
       elapsedMs: Math.round(this.elapsedMs),
       idleMs: this.idleMs === null ? null : Math.round(this.idleMs + this.runMs),
     };

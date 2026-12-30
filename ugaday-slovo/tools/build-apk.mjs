@@ -3,6 +3,9 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 
+// Обязательный набор серии: без него APK не собирается.
+execFileSync(process.execPath, ['src/canon/check.mjs'], { stdio: 'inherit' });
+
 const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
 const windows = process.platform === 'win32';
 execFileSync(windows ? 'gradlew.bat' : './gradlew', ['assembleDebug'], {

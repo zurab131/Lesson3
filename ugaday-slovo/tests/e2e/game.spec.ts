@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { freePuzzle, journeyWords } from '../../src/levels';
 import { ALPHABET, entryOf, type Lang } from '../../src/words';
+import { systemFont } from './system-font';
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
 const menu = (page: Page, name: RegExp) => page.locator('.menu .button', { hasText: name });
@@ -35,8 +36,12 @@ async function solve(page: Page, word: string) {
 }
 async function lose(page: Page, word: string) {
   for (const letter of wrong(word).slice(0, 9)) await hit(page, letter);
-  await expect(page.locator('.stuck')).toBeVisible();
-  await page.waitForTimeout(450);
+  await stuck(page);
+}
+/** Окно «Попытки закончились» открыто и уже принимает касания. */
+async function stuck(page: Page) {
+  await expect(page.locator('#sheet-title')).toHaveText(/Сердечки закончились|No hearts left/);
+  await expect(page.locator('.sheet.guarded')).toHaveCount(0);
 }
 async function hide(page: Page, state: 'hidden' | 'visible') {
   await page.evaluate((value) => {
@@ -117,7 +122,7 @@ test('виселица рисуется по палочке за ошибку; �
     await hit(page, letters[i]!);
     await expect(sticks(page)).toHaveCount(i + 1);
   }
-  await expect(page.locator('#left')).toHaveAttribute('aria-label', 'Осталось попыток: 1');
+  await expect(page.locator('#left')).toHaveAttribute('aria-label', 'Сердечки: 1 из 9');
   await key(page, letters[0]!).tap({ force: true });
   await expect(sticks(page)).toHaveCount(8);
   await expect(page.locator('.caption')).toHaveText('Осталась одна попытка');
@@ -133,10 +138,9 @@ test('рисунок закончен: слово по кнопке, проиг�
   await page.reload();
   await page.locator('.splash').tap();
   await menu(page, /^Продолжить/).tap();
-  await expect(page.locator('.stuck')).toBeVisible();
-  await page.waitForTimeout(450);
-  await button(page, 'Показать слово').tap();
-  await expect(page.locator('.result h2')).toHaveText('В этот раз не вышло');
+  await stuck(page);
+  await button(page, 'Закончить игру').tap();
+  await expect(page.locator('.result h2')).toHaveText('Игра окончена');
   expect((await page.locator('.slot').allTextContents()).join('')).toBe(word);
   await expect(page.locator('.slot.late')).toHaveCount(word.length);
   expect((await saved(page, 'free.ru')).tiers[2]).toMatchObject({ next: 1, lost: 1, solved: 0 });
@@ -145,25 +149,71 @@ test('рисунок закончен: слово по кнопке, проиг�
   await expect(page.locator('.slot')).toHaveCount(freePuzzle('ru', 2, 1).word.length);
 });
 
-test('попытка за рекламу: закрытый ролик и «рекламы нет» ничего не дают, досмотренный стирает одну палочку', async ({ page }) => {
+// Общие проверки сердечек из канона для этой игры выключены исключением «9 попыток». Здесь то же самое, но для девяти.
+const watch = (page: Page) => button(page, 'Посмотреть рекламу и продолжить');
+
+test('награда только за досмотренную рекламу, выбор переживает перезапуск, звезды нет', async ({ page }) => {
   await level(page, 50);
   await lose(page, wordAt(50));
-  const ask = button(page, 'Ещё попытка за рекламу');
-  await ask.tap();
+  await watch(page).tap();
+  await expect(page.locator('#sheet-title')).toHaveText('Тестовая реклама');
   await button(page, 'Закрыть без награды').tap();
-  await expect(sticks(page)).toHaveCount(9);
-  await page.waitForTimeout(450);
-  await ask.tap();
-  await button(page, /рекламы нет/).tap();
-  await expect(page.locator('.stuck')).toContainText('Реклама сейчас недоступна');
-  await page.waitForTimeout(450);
-  await ask.tap();
-  await expect(button(page, 'Готово')).toBeDisabled();
-  await button(page, 'Готово').tap({ timeout: 9000 });
+  await stuck(page);
+  for (const outcome of ['Рекламы нет', 'Нет интернета', 'Ошибка ролика']) {
+    await watch(page).tap();
+    await button(page, outcome).tap();
+    await stuck(page);
+    await expect(page.locator('.sheet')).toContainText('Реклама сейчас недоступна');
+    await expect(sticks(page)).toHaveCount(9);
+  }
+  // Приложение закрыли во время ролика: награды нет, реклама сама не запускается.
+  await watch(page).tap();
+  await page.reload();
+  await page.locator('.splash').tap();
+  await expect(page.locator('.sheet')).toHaveCount(0);
+  await menu(page, /^Продолжить/).tap();
+  await stuck(page);
+  await watch(page).tap();
+  await button(page, 'Досмотрено, награда').tap();
   await expect(sticks(page)).toHaveCount(8);
+  await expect(page.locator('.guarded')).toHaveCount(0);
   await solve(page, wordAt(50));
   await expect(page.locator('.result.won')).toBeVisible();
   await expect(page.locator('.badge')).toHaveCount(0);
+});
+
+test('с девятой по девятнадцатую ошибку выбор один и тот же, предела нет; двойное касание даёт одну попытку', async ({ page }) => {
+  test.setTimeout(90_000);
+  await level(page, 50);
+  await lose(page, wordAt(50));
+  for (const letter of wrong(wordAt(50)).slice(9, 19)) {
+    await watch(page).evaluate((e: HTMLElement) => { e.click(); e.click(); });
+    await expect(page.locator('.sheet')).toHaveCount(1);
+    await button(page, 'Досмотрено, награда').evaluate((e: HTMLElement) => { e.click(); e.click(); });
+    await expect(page.locator('.sheet')).toHaveCount(0);
+    await expect(page.locator('.hearts')).toHaveAttribute('aria-label', 'Сердечки: 1 из 9');
+    await expect(page.locator('.guarded')).toHaveCount(0);
+    await hit(page, letter);
+    await stuck(page);
+  }
+  await expect(page.locator('.result')).toHaveCount(0);
+});
+
+test('долгая загрузка рекламы: можно не ждать, а без ответа партия возвращается сама', async ({ page }) => {
+  test.setTimeout(60_000);
+  await level(page, 50);
+  await lose(page, wordAt(50));
+  for (const patient of [false, true]) {
+    await watch(page).tap();
+    await button(page, 'Следующая не загрузится').tap();
+    await stuck(page);
+    await watch(page).tap();
+    await expect(page.locator('#sheet-title')).toHaveText('Загружаем рекламу');
+    if (!patient) await button(page, 'Не ждать').tap();
+    await expect(page.locator('#sheet-title')).toHaveText('Сердечки закончились', { timeout: 20_000 });
+    await stuck(page);
+    await expect(sticks(page)).toHaveCount(9);
+  }
 });
 
 test('совет: точная подсказка, потом буквы; три бесплатны, четвёртый за рекламу', async ({ page }) => {
@@ -176,7 +226,8 @@ test('совет: точная подсказка, потом буквы; три
   await expect(page.locator('.slot.open').first()).toHaveText(word[0]!);
   await page.locator('.hint-key').tap();
   await page.locator('.hint-key').tap();
-  await expect(page.locator('.advice')).toBeVisible();
+  await expect(page.locator('#sheet-title')).toHaveText('Советы закончились');
+  await expect(page.locator('.clue')).toBeHidden();
   await button(page, 'Продолжить без совета').tap();
   await expect(page.locator('.keyboard')).toBeVisible();
 });
@@ -283,7 +334,7 @@ test('на английских экранах нет русского', async (
   await home(page, { settings: { language: 'en' }, 'progress.en': passed(28) });
   const clean = async () => expect(await page.locator('#app').innerText()).not.toMatch(/[а-яё]/i);
   await clean();
-  for (const name of [/^Journey/, /^Daily/, /^Play/, /^Album/, /^Medals/, /^Our games/]) {
+  for (const name of [/^Journey/, /^Daily/, /^Play/, /^Our games/, /^Album/, /^Medals/]) {
     await menu(page, name).tap();
     await clean();
     await button(page, 'Back').tap();
@@ -297,14 +348,45 @@ test('на английских экранах нет русского', async (
   for (const letter of wrong(freePuzzle('en', 3, 0).word, 'en').slice(0, 9)) await hit(page, letter);
   await clean();
   await page.waitForTimeout(450);
-  await button(page, 'Show the word').tap();
+  await button(page, 'End game').tap();
   await clean();
 });
 
-test('QA-04: порядок меню как в других играх серии', async ({ page }) => {
+for (const lang of ['ru', 'en'] as const) {
+  // 360×568 — телефон 360×640 с часами сверху и тремя кнопками снизу.
+  test(`полка видна на главном без прокрутки на 360×568, даже когда партия начата: ${lang}`, async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 568 });
+    await level(page, 50, {}, lang);
+    await hit(page, wordAt(50, lang)[0]!);
+    await page.locator('.bar .icon-button').first().tap();
+    await expect(menu(page, /^(Продолжить|Continue)/)).toBeVisible();
+    const shelf = (await page.locator('.shelf-button').boundingBox())!;
+    expect(shelf.y + shelf.height).toBeLessThanOrEqual(568);
+    expect((await page.locator('.hero h1').boundingBox())!.height, 'название в одну строку').toBeLessThan(60);
+  });
+}
+
+test('обновление с 0.1.1: партия, путь и настройки на месте', async ({ page }) => {
+  const word = wordAt(50);
+  const bad = wrong(word)[0]!;
+  await home(page, {
+    settings: { language: 'ru', theme: 'light', sound: false, music: 'off' },
+    'progress.ru': passed(50),
+    'game.ru': { v: 1, word, extra: 0, moves: [bad, word[0]], lang: 'ru', mode: { kind: 'level', index: 50 }, id: 'old', hintExtra: 0, elapsedMs: 5000, idleMs: 100 },
+  });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await expect(menu(page, /^Путешествие/)).toContainText('50 / 100');
+  await menu(page, /^Продолжить/).tap();
+  await expect(sticks(page)).toHaveCount(1);
+  await expect(page.locator('.slot.open').first()).toHaveText(word[0]!);
+  await expect(page.locator('#time')).toHaveText('0:05');
+  expect(await saved(page, 'settings')).toMatchObject({ theme: 'light', sound: false, music: 'off' });
+});
+
+test('QA-04: порядок меню по статье 10', async ({ page }) => {
   await home(page);
   const names = (await page.locator('.menu .button').allTextContents()).map((s) => s.replace(/\d.*/, '').trim());
-  expect(names).toEqual(['Путешествие', 'Задача дня', 'Играть', 'Альбом', 'Медали', 'Наши игры', 'Настройки', 'Как играть']);
+  expect(names).toEqual(['Путешествие', 'Задача дня', 'Играть', 'Наши игры', 'Альбом', 'Медали', 'Настройки', 'Как играть']);
 });
 
 test('карта: сто точек, открыты три вперёд; пятый уровень собирает картину один раз', async ({ page }) => {
@@ -446,14 +528,6 @@ async function fits(page: Page, scrolls: boolean) {
   expect(faults).toEqual([]);
 }
 
-/** Крупный системный шрифт: Android увеличивает весь текст, и заданный в пикселях тоже. */
-async function largeText(page: Page, zoom: number) {
-  if (zoom === 1) return;
-  await page.addInitScript((z) => {
-    addEventListener('DOMContentLoaded', () => (document.documentElement.style.fontSize = `${16 * z}px`));
-  }, zoom);
-}
-
 const longest = (lang: Lang) => journeyWords(lang).reduce((best, word, i, all) => (word.length > all[best]!.length ? i : best), 0);
 for (const [width, height] of [[320, 568], [360, 640], [393, 780], [412, 915], [600, 960], [780, 360]] as const) {
   for (const zoom of [1, 1.3]) {
@@ -461,7 +535,7 @@ for (const [width, height] of [[320, 568], [360, 640], [393, 780], [412, 915], [
       test(`экран ${width}×${height}, шрифт ×${zoom}, ${lang}: всё помещается`, async ({ page }) => {
         test.setTimeout(60_000);
         await page.setViewportSize({ width, height });
-        await largeText(page, zoom);
+        if (zoom !== 1) await systemFont(page, zoom);
         await home(page, { settings: { language: lang }, [`progress.${lang}`]: passed(98) });
         await fits(page, true);
         for (let i = 0; i < 8; i++) {
@@ -496,7 +570,12 @@ for (const [width, height] of [[320, 568], [360, 640], [393, 780], [412, 915], [
         for (const letter of wrong(word, lang).slice(0, 9)) await hit(page, letter);
         await page.waitForTimeout(600);
         await fits(page, false);
-        await page.locator('.stuck .quiet').tap();
+        await fits(page, true);
+        await page.locator('.sheet .primary').tap();
+        await fits(page, true);
+        await page.locator('.test-ad .quiet').first().tap();
+        await stuck(page);
+        await page.locator('.sheet .quiet').tap();
         await page.waitForTimeout(500);
         await fits(page, false);
       });
