@@ -220,4 +220,7 @@ export const en: Strings = {
     'Your games, medals and settings are kept only on this phone. If you delete the game, they are gone.',
   ],
   privacyChange: 'Change ad consent',
+  adLoading: 'Loading the ad',
+  adCancel: 'Do not wait',
+  withHint: 'with a hint',
 };

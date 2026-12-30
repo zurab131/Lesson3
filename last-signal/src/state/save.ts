@@ -1,4 +1,4 @@
-import { isHintsPossible } from '../canon/rules';
+import { FREE_HINTS } from '../canon/rules';
 import { solve } from '../engine/count';
 import { isValid, type Lines } from '../engine/lines';
 import { decode, encode, type Puzzle } from '../engine/puzzle';
@@ -6,6 +6,10 @@ import { DIFFICULTIES, LEVEL_COUNT, puzzleOf, type Mode } from '../levels';
 import { isDay } from './days';
 
 export const SAVE_VERSION = 1;
+
+/** Могли ли советы быть такими: реклама даёт следующий, только когда прежние потрачены. */
+const isHintsPossible = (hints: number, bonus: number): boolean =>
+  hints >= 0 && bonus >= 0 && hints <= FREE_HINTS + bonus && (bonus === 0 || hints >= FREE_HINTS + bonus - 1);
 
 export interface SavedGame {
   puzzle: Puzzle;

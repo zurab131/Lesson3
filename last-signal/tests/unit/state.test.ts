@@ -104,7 +104,7 @@ describe('сохранение', () => {
     }
   });
 
-  it('решения в записи нет, а мусор и чужие поля не проходят', () => {
+  it('решения в записи нет, а мусор и чужие поля не проходят', async () => {
     const text = serializeGame(party().session.snapshot());
     expect(text).not.toContain('solution');
     const change = (patch: object) => JSON.stringify({ ...JSON.parse(text), ...patch });
@@ -114,7 +114,7 @@ describe('сохранение', () => {
     }
     // Испорченная отмена не губит саму партию.
     expect(parseGame(change({ past: ['мусор', 5] }))!.past).toEqual([]);
-    fc.assert(fc.property(fc.string(), fc.jsonValue(), (a, b) => {
+    await fc.assert(fc.property(fc.string(), fc.jsonValue(), (a, b) => {
       parseGame(a);
       parseGame(change({ lines: a, mode: b }));
     }), { numRuns: 300 });
@@ -135,8 +135,8 @@ describe('ход касаниями', () => {
     expect([isJoined(puzzle, step.lines, pair), step.cursor]).toEqual([true, null]);
   });
 
-  it('любые касания оставляют поле правильным', () => {
-    fc.assert(fc.property(fc.nat(99), fc.array(fc.nat(80), { maxLength: 60 }), (index, taps) => {
+  it('любые касания оставляют поле правильным', async () => {
+    await fc.assert(fc.property(fc.nat(99), fc.array(fc.nat(80), { maxLength: 60 }), (index, taps) => {
       const puzzle = levelPuzzle(index);
       let state: ReturnType<typeof tapLine> = { lines: emptyLines(puzzle), cursor: null };
       for (const t of taps) state = tapLine(puzzle, state.lines, state.cursor, t % puzzle.size ** 2);
@@ -182,7 +182,7 @@ it('правило сердечек серии: предела продолже�
     const extra = mistakes - HEARTS;
     expect([mustChoose(mistakes, extra), heartsLeft(mistakes, extra + 1), isPossible(mistakes, extra + 1)]).toEqual([true, 1, true]);
   }
-  expect([isPossible(1, 1), isPossible(5, 1), isPossible(-1, 0)]).toEqual([false, false, false]);
+  expect([isPossible(1, 1), isPossible(5, 1), isPossible(3, 2)]).toEqual([false, false, false]);
 });
 
 describe('тексты', () => {

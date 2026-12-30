@@ -139,16 +139,17 @@ export class Stroke {
     const { path, before, pair } = this;
     if (!path) return before;
     const mine: readonly number[] = this.follow ?? path;
-    const meet = this.rest.indexOf(path[path.length - 1]!);
     let grown = mine;
     let other: readonly number[] = this.rest;
-    if (!this.follow && meet >= 0) {
-      grown = [...path, ...this.rest.slice(0, meet).reverse()];
+    // Первая от своей станции клетка второго куска, которой коснулась линия.
+    const met = this.follow ? -1 : this.rest.findIndex((cell) => path.includes(cell));
+    if (met >= 0 && this.rest[met] === path[path.length - 1]) {
+      // Палец сейчас на ней: куски сомкнулись.
+      grown = [...path, ...this.rest.slice(0, met).reverse()];
       other = [this.rest[0]!];
-    } else if (!this.follow) {
-      // Прошли сквозь свой второй кусок: от него остаётся то, что до встречи.
-      const crossed = this.rest.findIndex((cell) => path.includes(cell));
-      if (crossed >= 0) other = this.rest.slice(0, crossed);
+    } else if (met >= 0) {
+      // Прошли насквозь: от второго куска остаётся то, что до встречи.
+      other = this.rest.slice(0, met);
     }
     const joined = other.length === 1 && grown.length > 1 && grown[grown.length - 1] === other[0];
     const strands: Strands = this.side === 0 || joined

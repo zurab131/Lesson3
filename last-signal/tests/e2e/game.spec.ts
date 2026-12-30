@@ -176,23 +176,38 @@ test('совет объясняет, сначала находит ошибку,
   expect((await saved(page, 'progress'))[0].clean).toBe(false);
 });
 
-test('прерванный ролик: заработанный совет не теряется и не удваивается', async ({ page }) => {
+test('ролик прерван остановкой игры: после награды совет один, до награды его нет', async ({ page }) => {
   await openLevel(page, 0);
-  for (let i = 0; i < 3; i++) {
+  const spend = async () => {
     await page.locator('.hint-button').tap();
     await page.locator('.advice .primary').tap();
     await page.locator('.advice .primary').tap();
-  }
-  const party = (await saved(page, 'game')).id;
-  // Так выглядит хранилище, если игру остановили между наградой и закрытием ролика.
-  await page.evaluate((id) => localStorage.setItem('CapacitorStorage.ad', JSON.stringify({ id: 'lost', reward: 'extra_hint', party: id, stage: 'earned' })), party);
-  for (let i = 0; i < 2; i++) {
+  };
+  const back = async () => {
     await page.reload();
     await page.locator('.splash').tap();
     await page.getByRole('button', { name: /^Продолжить/ }).tap();
-    await expect(page.locator('.hint-button b')).toHaveText('1');
     await expect(page.locator('.sheet')).toHaveCount(0);
-  }
+  };
+  const badge = page.locator('.hint-button b');
+  for (let i = 0; i < 3; i++) await spend();
+  const ask = async () => {
+    await page.locator('.hint-button').tap();
+    await page.getByRole('button', { name: 'Посмотреть рекламу и получить совет' }).tap();
+    await expect(page.locator('.sheet').last()).toContainText('Тестовая реклама');
+  };
+  // Игру остановили во время ролика: награды нет, сам он не включается.
+  await ask();
+  await back();
+  await expect(badge).toHaveAttribute('aria-label', 'за просмотр рекламы');
+  // Игру остановили сразу после награды, совет уже открыт и потрачен: второго не появляется.
+  await ask();
+  await page.getByRole('button', { name: 'Досмотрено, награда' }).tap();
+  await expect(page.locator('.advice')).toBeVisible();
+  await expect.poll(async () => (await saved(page, 'game')).bonus).toBe(1);
+  await back();
+  expect(await saved(page, 'game')).toMatchObject({ hints: 4, bonus: 1 });
+  await expect(badge).toHaveAttribute('aria-label', 'за просмотр рекламы');
 });
 
 test('задача дня: сегодня, пропущенный день, отметка в календаре', async ({ page }) => {

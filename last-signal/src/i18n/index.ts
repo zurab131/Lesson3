@@ -151,6 +151,10 @@ export interface Strings {
   privacy: string;
   privacyText: readonly string[];
   privacyChange: string;
+  adLoading: string;
+  adCancel: string;
+  /** Метка в итоге: на поле брали совет. */
+  withHint: string;
 }
 
 export const dictionaries: Record<'ru' | 'en', Strings> = { ru, en };

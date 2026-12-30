@@ -1,12 +1,12 @@
 import './ui/styles.css';
 import { Capacitor, SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { appId } from '../capacitor.config.json';
+import { noStore } from './canon/entitlement';
 import type { Catalog } from './library/catalog';
 import catalog from './library/catalog.json';
 import { DeviceFeedback } from './platform/feedback';
 import { deviceLifecycle, Frame } from './platform/lifecycle';
-import { admobAds, noAds } from './platform/ads/adapters';
-import { noStore } from './platform/ads/entitlement';
+import { AdmobAds } from './platform/admob';
 import { deviceStore } from './platform/storage';
 import { SignalApp } from './ui/app';
 
@@ -42,8 +42,8 @@ for (const font of ['700 1em Manrope', '700 1em Inter', '400 1em Inter']) {
 
 void new SignalApp(document.getElementById('app')!, {
   store: deviceStore,
-  // AdMob включается только отдельной сборкой. В пробной — окно без сети, в остальных рекламы нет вовсе.
-  ads: import.meta.env.MODE === 'admob' ? admobAds : appId.endsWith('.dev') ? null : noAds,
+  // AdMob включается только отдельной сборкой. В пробной вместо ролика окно без сети, в магазинной рекламы нет.
+  admob: import.meta.env.MODE === 'admob' ? new AdmobAds() : null,
   shop: noStore,
   feedback: new DeviceFeedback(),
   lifecycle: deviceLifecycle,

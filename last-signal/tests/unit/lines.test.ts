@@ -64,13 +64,23 @@ describe('движение пальца', () => {
     expect(draw(P, done, 0, 1)[0]).toEqual([[0, 1], [8]]);
     expect(draw(P, done, 8, 7)[0]).toEqual([[0], [8, 7]]);
   });
+  test('сквозь свой второй кусок и дальше вдоль него: клетка не занята дважды', () => {
+    const own = decode(LEVELS.find((l) => decode(l)!.size === 6)!)!;
+    const wide: Puzzle = { ...own, pairs: [[27, 10], [13, 21], [19, 14], [26, 17], [30, 23]] };
+    const second = draw(wide, emptyLines(wide), 10, 16, 22, 28, 29);
+    const through = draw(wide, second, 27, 28, 29);
+    expect(through[0]).toEqual([[27, 28, 29], [10, 16, 22]]);
+    expect(isValid(wide, through)).toBe(true);
+    // На самой встрече куски смыкаются.
+    expect(draw(wide, second, 27, 28)[0]).toEqual([[27, 28, 22, 16, 10], [10]]);
+  });
   test('стереть убирает только свою линию', () => {
     const two = draw(P, draw(P, emptyLines(P), 0, 3), 2, 1);
     expect(erase(P, two, 0)).toEqual([[[0], [8]], two[1]]);
   });
-  test('случайные движения никогда не ломают поле и не трогают чужое', () => {
+  test('случайные движения никогда не ломают поле и не трогают чужое', async () => {
     const levels = [0, 6, 20, 45, 99].map((i) => decode(LEVELS[i]!)!);
-    fc.assert(fc.property(fc.constantFrom(...levels), fc.array(fc.array(fc.nat(80), { minLength: 1, maxLength: 14 }), { maxLength: 12 }), (puzzle, strokes) => {
+    await fc.assert(fc.property(fc.constantFrom(...levels), fc.array(fc.array(fc.nat(80), { minLength: 1, maxLength: 14 }), { maxLength: 12 }), (puzzle, strokes) => {
       let lines = emptyLines(puzzle);
       const area = puzzle.size ** 2;
       for (const [first, ...moves] of strokes) {

@@ -170,7 +170,8 @@
       "icon": "g009-icon.webp",
       "screenshot": "g009-board.webp",
       "status": "coming_soon",
-      "stores": {}
+      "stores": {},
+      "trial": "https://drive.google.com/drive/folders/1Vi8r3vWTLjg9Ib7Cxh1Q3C1AOSRABlsx"
     }
   ]
 }

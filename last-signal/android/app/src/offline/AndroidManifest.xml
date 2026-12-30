@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Игре не нужна сеть, и просить её она не может. Capacitor добавляет это разрешение сам. -->
+    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+</manifest>

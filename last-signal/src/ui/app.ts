@@ -5,6 +5,8 @@ import manropeLicence from '../../public/licenses/Manrope-OFL.txt?raw';
 import { medalArt } from '../art/medals';
 import { pictureArt } from '../art/pictures';
 import { drawChapter, drawWorld, SceneView } from '../art/scenes';
+import { chooseAds, RewardedAds, TEST_OUTCOMES, testAds, type TestOutcome } from '../canon/ads';
+import type { Entitlement } from '../canon/entitlement';
 import { canonTexts, type CanonStrings } from '../canon/texts';
 import { solve } from '../engine/count';
 import { applyHint, findHint, type Hint } from '../engine/hint';
@@ -13,9 +15,7 @@ import { dictionaries, formatDay, formatTime, resolveLanguage, type Strings } fr
 import { CHAPTER_STARTS, chapterEnd, chapterOf, DIFFICULTIES, FREE_SIZES, LEVEL_COUNT, PICTURE_COUNT, PICTURE_SIZE, type Difficulty, type Mode } from '../levels';
 import type { Catalog, Store } from '../library/catalog';
 import { libraryIcons, libraryView } from '../library/view';
-import { offlineAds } from '../platform/ads/adapters';
-import { parsePending, RewardedAds, type AdAdapter, type AdEvent, type PendingReward } from '../platform/ads/controller';
-import { settleOwned, type Entitlement } from '../platform/ads/entitlement';
+import type { AdmobAds } from '../platform/admob';
 import type { Feedback } from '../platform/feedback';
 import type { Lifecycle } from '../platform/lifecycle';
 import { TRACKS } from '../platform/music';
@@ -35,7 +35,7 @@ import { clear, h } from './dom';
 import { icon } from './icons';
 import { chapterLight, journeyMap } from './journey';
 
-const KEYS = { game: 'game', settings: 'settings', stats: 'stats', progress: 'progress', daily: 'daily', awards: 'awards', free: 'free', ad: 'ad', owned: 'owned' };
+const KEYS = { game: 'game', settings: 'settings', stats: 'stats', progress: 'progress', daily: 'daily', awards: 'awards', free: 'free' };
 const AUTOSAVE_MS = 10_000;
 const TICK_MS = 250;
 /** Сколько любоваться импульсами, прежде чем покажется итог. Касание пропускает. */
@@ -58,8 +58,8 @@ export interface Platform {
   createId: () => string;
   now: () => Date;
   setBars(color: string, dark: boolean): void;
-  /** null — пробное окно без сети, его рисует сама игра. */
-  ads: AdAdapter | null;
+  /** Есть только в сборке `admob`. В остальных пробных вместо ролика окно, в магазинной рекламы нет. */
+  admob: AdmobAds | null;
   shop: Entitlement;
   library: { catalog: Catalog; store: Store; testBuild: boolean; openLink(url: string): void };
 }
@@ -95,8 +95,6 @@ export class SignalApp {
   private daily: DailyLog = {};
   private awards: Awards = { ...EMPTY_AWARDS };
   private free: FreeCount = {};
-  /** Подтверждённый выкуп «Без рекламы». Пока магазина нет, всегда false. */
-  private owned = false;
   private session: Session | null = null;
   private solution: number[][] | null = null;
   private screen: Screen = 'home';
@@ -117,6 +115,7 @@ export class SignalApp {
   private momentBack: (() => void) | null = null;
   private sheets: Sheet[] = [];
   private trying = false;
+  private waitingAd = false;
   private lastTickAt = 0;
   private lastAutosave = 0;
   private sceneWidth = 0;
@@ -124,12 +123,7 @@ export class SignalApp {
 
   constructor(private readonly root: HTMLElement, private readonly platform: Platform) {
     this.writer = new QueuedWriter(platform.store);
-    this.ads = new RewardedAds(platform.ads ?? offlineAds((_, on) => this.openTestAd(on)), {
-      createId: platform.createId,
-      save: (pending) => this.savePending(pending),
-      apply: (pending) => this.applyReward(pending),
-      isHidden: () => document.visibilityState === 'hidden',
-    });
+    this.ads = new RewardedAds(platform.admob ?? chooseAds(platform.library.testBuild, testAds((_, answer) => this.openTestAd(answer))));
   }
 
   async start(): Promise<void> {
@@ -144,8 +138,8 @@ export class SignalApp {
         return null;
       }
     };
-    const [settings, stats, progress, daily, awards, free, game, ad, owned] = await Promise.all(
-      [KEYS.settings, KEYS.stats, KEYS.progress, KEYS.daily, KEYS.awards, KEYS.free, KEYS.game, KEYS.ad, KEYS.owned].map(read),
+    const [settings, stats, progress, daily, awards, free, game] = await Promise.all(
+      [KEYS.settings, KEYS.stats, KEYS.progress, KEYS.daily, KEYS.awards, KEYS.free, KEYS.game].map(read),
     );
     this.settings = parseSettings(parseJson(settings));
     this.stats = parseStats(parseJson(stats));
@@ -153,7 +147,6 @@ export class SignalApp {
     this.daily = parseDaily(parseJson(daily));
     this.awards = parseAwards(parseJson(awards)) ?? { ...EMPTY_AWARDS };
     this.free = parseFree(parseJson(free));
-    this.owned = owned === '1';
     this.applySettings();
     let damaged = false;
     if (game) {
@@ -165,13 +158,8 @@ export class SignalApp {
         if (this.session.isFinished) this.recordFinished(this.session);
       } else this.writer.write(KEYS.game, '');
     }
-    await this.ads.restore(parsePending(parseJson(ad)));
     this.showHome();
     if (damaged) this.root.querySelector('.hero')?.append(h('p', { class: 'notice', role: 'status' }, this.text.damaged));
-    void this.platform.shop.check().then((answer) => {
-      this.owned = settleOwned(this.owned, answer);
-      this.writer.write(KEYS.owned, this.owned ? '1' : '');
-    });
     this.platform.lifecycle.onHide(() => this.handleHide());
     this.platform.lifecycle.onBack(() => this.handleBack());
     window.addEventListener('resize', () => this.handleResize());
@@ -346,17 +334,6 @@ export class SignalApp {
 
   // ---------- Реклама ----------
 
-  private async savePending(pending: PendingReward | null): Promise<void> {
-    this.writer.write(KEYS.ad, pending ? JSON.stringify(pending) : '');
-    await this.writer.flush();
-  }
-
-  private applyReward({ id, party, reward }: PendingReward): boolean {
-    if (reward !== 'extra_hint' || this.session?.id !== party || !this.session.grantHint(id)) return false;
-    this.saveGame();
-    return true;
-  }
-
   /** Советы кончились: партия стоит, пока игрок решает. */
   private openHintOffer(note = ''): void {
     const { session, canon } = this;
@@ -379,49 +356,46 @@ export class SignalApp {
     );
   }
 
+  /** Ролик начинается только отсюда, то есть после нажатия игрока. Награда записана сразу по подтверждению. */
   private async watchAd(): Promise<void> {
-    const { session, canon } = this;
-    if (!session || this.ads.isBusy) return;
+    const { session, canon, text: t } = this;
+    const { admob } = this.platform;
+    if (!session || this.waitingAd) return;
+    this.waitingAd = true;
+    // Партия уже сохранена окном «Советы закончились»: если игру закроют, награды нет, но поле цело.
+    const id = this.platform.createId();
     this.closeAllSheets();
-    const waiting = this.openSheet(
-      canon.adLoading,
-      [h('div', { class: 'menu' }, h('button', { class: 'button', onclick: () => this.dismissSheet() }, canon.adCancel))],
-      () => {
-        this.ads.cancel();
-        this.openHintOffer();
-      },
-    );
-    const outcome = await this.ads.request('extra_hint', session.id);
+    if (admob) {
+      const cancel = () => admob.cancel();
+      this.openSheet(t.adLoading, [h('div', { class: 'menu' }, h('button', { class: 'button', onclick: cancel }, t.adCancel))], cancel);
+    }
+    const result = await this.ads.request('extra_hint', () => {
+      if (this.session === session && session.grantHint(id)) this.saveGame();
+    });
+    this.waitingAd = false;
     if (this.session !== session || this.screen !== 'game') return;
-    // «Не ждать» уже вернуло прежнее окно.
-    if (outcome === 'cancelled' && !this.sheets.includes(waiting) && this.sheets.length > 0) return;
     this.closeAllSheets();
-    if (outcome === 'rewarded') {
+    if (result === 'rewarded') {
       this.continueGame();
       this.openHint();
-    } else this.openHintOffer(outcome === 'cancelled' ? '' : canon.noAd);
+    } else this.openHintOffer(result === 'unavailable' || result === 'failed' ? canon.noAdHint : '');
   }
 
-  /** Пробное окно вместо ролика. */
-  private openTestAd(on: (event: AdEvent) => void): void {
+  /** Окно для проверяющего вместо ролика, есть только в пробной сборке. Каждая кнопка — один из исходов настоящей рекламы. */
+  private openTestAd(answer: (outcome: TestOutcome) => void): void {
     const { canon } = this;
-    const end = (...events: AdEvent[]) => () => {
+    const labels = { rewarded: canon.testRewarded, closed: canon.testClosed, noFill: canon.testNoFill, offline: canon.testOffline, failed: canon.testFailed };
+    const end = (outcome: TestOutcome) => () => {
       this.closeSheet();
-      events.forEach(on);
+      answer(outcome);
     };
     this.openSheet(
-      canon.adTitle,
+      canon.testTitle,
       [
-        h('p', { class: 'hint' }, canon.adHint),
-        h(
-          'div',
-          { class: 'menu' },
-          h('button', { class: 'button primary', onclick: end('reward', 'closed') }, canon.adReward),
-          h('button', { class: 'button', onclick: end('closed') }, canon.adSkip),
-          h('button', { class: 'button quiet', onclick: end('failed') }, canon.adNone),
-        ),
+        h('p', { class: 'hint' }, canon.testText),
+        h('div', { class: 'menu' }, ...TEST_OUTCOMES.map((outcome, i) => h('button', { class: `button ${i ? 'quiet' : 'primary'}`, onclick: end(outcome) }, labels[outcome]))),
       ],
-      () => on('closed'),
+      () => answer('closed'),
     );
   }
 
@@ -682,10 +656,10 @@ export class SignalApp {
 
   private openPrivacy(): void {
     const t = this.text;
-    const privacy = this.platform.ads?.privacy;
+    const { admob } = this.platform;
     this.openSheet(t.privacy, [
       ...t.privacyText.map((line) => h('p', { class: 'hint' }, line)),
-      h('div', { class: 'menu' }, privacy ? h('button', { class: 'button', onclick: () => void privacy() }, t.privacyChange) : null, this.closeButton()),
+      h('div', { class: 'menu' }, admob ? h('button', { class: 'button', onclick: () => admob.privacy() }, t.privacyChange) : null, this.closeButton()),
     ]);
   }
 
@@ -950,9 +924,9 @@ export class SignalApp {
   }
 
   private controls(): HTMLElement {
-    const { session, text: t, canon, owned } = this;
+    const { session, text: t, canon } = this;
     const left = session!.hintsLeft;
-    const badge = owned
+    const badge = this.platform.shop.adFree
       ? null
       : left > 0
         ? h('b', { role: 'img', 'aria-label': `${canon.hintsLeft}: ${left}` }, String(left))
@@ -1008,7 +982,7 @@ export class SignalApp {
     }
     if (!(this.lastHint && sameLines(this.lastHint, session.lines))) {
       if (!session.useHint()) {
-        if (!this.owned) {
+        if (!this.platform.shop.adFree) {
           this.openHintOffer();
           return;
         }
@@ -1100,7 +1074,7 @@ export class SignalApp {
   }
 
   private showResult({ record, medals, picture, chapter }: Outcome): void {
-    const { text: t, canon } = this;
+    const { text: t } = this;
     const session = this.session!;
     const { mode } = session;
     const dock = this.root.querySelector<HTMLElement>('.dock')!;
@@ -1130,7 +1104,7 @@ export class SignalApp {
     const badge = record
       ? h('strong', { class: 'badge timer' }, t.record)
       : !session.isClean
-        ? h('span', { class: 'badge' }, canon.withHints)
+        ? h('span', { class: 'badge' }, t.withHint)
         : best === undefined || best === null || best >= Math.round(session.elapsedMs)
           ? null
           : h('span', { class: 'timer' }, ` · ${t.best} ${formatTime(best)}`);

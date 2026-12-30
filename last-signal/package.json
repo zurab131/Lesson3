@@ -1,6 +1,6 @@
 {
   "name": "last-signal-g009",
-  "version": "0.9.2",
+  "version": "0.9.3",
   "scripts": {
     "test": "vitest run",
     "dev": "vite",
