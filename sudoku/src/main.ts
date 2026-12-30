@@ -1,6 +1,7 @@
 import './ui/styles.css';
 import { Capacitor, registerPlugin, SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { DeviceFeedback } from './platform/feedback';
+import { readFontZoom } from './platform/font-zoom';
 import { deviceLifecycle } from './platform/lifecycle';
 import { deviceStore } from './platform/storage';
 import { SudokuApp } from './ui/app';
@@ -23,6 +24,8 @@ function setBars(color: string, dark: boolean): void {
     .then(() => Frame.setColor({ color: full, dark }))
     .catch(() => undefined);
 }
+
+readFontZoom();
 
 // Шрифт заголовков нужен сразу, иначе название мигнёт при первом показе.
 void document.fonts.load('700 1em "Manrope"', 'CС').catch(() => undefined);

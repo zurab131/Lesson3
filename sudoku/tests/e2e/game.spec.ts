@@ -4,6 +4,7 @@ import { clearingText, dictionaries } from '../../src/i18n';
 import { freeGame, LEVEL_COUNT, levelGame, TIER_COUNT } from '../../src/levels';
 import { serializeGame } from '../../src/state/save';
 import { Session } from '../../src/state/session';
+import { systemFont } from './system-font';
 
 const cell = (page: Page, n: number) => page.locator(`.board [data-cell="${n}"]`);
 const key = (page: Page, n: number) => page.locator(`.keypad [data-key="${n}"]`);
@@ -714,11 +715,7 @@ for (const [width, height] of SIZES) {
   for (const zoom of [1, 1.3]) {
     test(`экран ${width}×${height}, шрифт ×${zoom}: всё помещается`, async ({ page }) => {
       await page.setViewportSize({ width, height });
-      if (zoom > 1) {
-        await page.addInitScript((z) => {
-          addEventListener('DOMContentLoaded', () => (document.documentElement.style.fontSize = `${16 * z}px`));
-        }, zoom);
-      }
+      if (zoom > 1) await systemFont(page, zoom);
       await page.goto('/');
       await put(page, { progress: passed(16), game: DEEP.saved });
       await page.reload();

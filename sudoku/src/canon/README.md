@@ -24,7 +24,7 @@
 
 1. Скопировать `src/canon` и свежую `src/library` из эталона. Нужны TypeScript, Vite и Playwright.
 2. В корне игры создать `canon.json`: `{ "gameId": "g009", "hearts": true, "hints": true, "levels": true }`.
-3. Партию считать через `rules.ts`, слова брать из `texts.ts`, ролик просить только через `RewardedAds.request`. Образец: «Судоку» 0.2.1, `src/state/session.ts` и `watchAd` в `src/ui/app.ts`.
+3. Партию считать через `rules.ts`, слова брать из `texts.ts`, ролик просить только через `RewardedAds.request`. Образец: «Судоку» 0.2.2, `src/state/session.ts` и `watchAd` в `src/ui/app.ts`.
 4. До показа записать партию вместе с номером запроса. После перезапуска номер ничего не даёт, и ролик сам не включается.
 5. Создать `tests/e2e/canon.spec.ts`: вызвать `canonTests` и рассказать, как начать поле, как сделать одиннадцать разных ошибок и как закончить совет.
 6. В `tools/build-apk.mjs` первой строкой запускать `src/canon/check.mjs`.

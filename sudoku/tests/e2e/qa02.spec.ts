@@ -1,6 +1,7 @@
 // Проверки по замечаниям QA-02. Каждая сначала падала на версии 0.1.2.
 import { expect, test, type Page } from '@playwright/test';
 import { freeGame } from '../../src/levels';
+import { systemFont } from './system-font';
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
@@ -255,7 +256,7 @@ test('старая законченная партия не показывает
 for (const [width, height] of [[320, 568], [360, 640], [780, 360]] as const) {
   for (const language of ['ru', 'en']) {
     test(`карточка выбора помещается и вмещает третью кнопку, ${width}×${height}, ${language}, шрифт ×1.3`, async ({ page }) => {
-      await page.addInitScript(() => addEventListener('DOMContentLoaded', () => (document.documentElement.style.fontSize = '20.8px')));
+      await systemFont(page, 1.3);
       await page.setViewportSize({ width, height });
       await mega(page, language);
       for (let i = 0; i < 3; i++) await miss(page, i);
