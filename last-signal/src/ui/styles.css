@@ -189,7 +189,8 @@ h1, h2, h3 { font-family: var(--display); font-weight: 700; }
 .scene-art { display: block; }
 .pixels, .picture, .medal-art { display: block; image-rendering: pixelated; }
 
-@keyframes rise { from { opacity: 0; transform: translateY(14px); } }
+/* Только сдвиг: на перегруженном телефоне начало движения может застыть, и прозрачное окно осталось бы невидимым. */
+@keyframes rise { from { transform: translateY(14px); } }
 @keyframes stamp { from { transform: scale(1.18); } }
 
 /* Кнопки */

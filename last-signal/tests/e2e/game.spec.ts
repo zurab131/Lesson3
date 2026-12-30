@@ -210,6 +210,27 @@ test('ролик прерван остановкой игры: после наг
   await expect(badge).toHaveAttribute('aria-label', 'за просмотр рекламы');
 });
 
+test('застывшее движение не прячет совет, окно и итог', async ({ page }) => {
+  await openLevel(page, 0);
+  expect(await page.evaluate(() => document.documentElement.dataset.oldWebview)).toBe('yes');
+  // Так вёл себя перегруженный Android 11: движение начиналось и не шло дальше.
+  await page.addStyleTag({ content: '*, *::before, *::after { animation-play-state: paused !important; animation-delay: 0s !important; }' });
+  const seen = (selector: string) => page.locator(selector).last().evaluate((e) => {
+    let opacity = 1;
+    for (let at: Element | null = e; at; at = at.parentElement) opacity *= Number(getComputedStyle(at).opacity);
+    return opacity;
+  });
+  await page.locator('.hint-button').tap();
+  expect(await seen('.advice')).toBe(1);
+  await page.locator('.advice .button').first().tap();
+  await page.locator('.bar .icon-button').last().tap();
+  expect(await seen('.sheet')).toBe(1);
+  await page.locator('.sheet .button').first().tap();
+  await solveBy(page, 0);
+  await expect(outcome(page)).toBeVisible();
+  expect(await seen('.result')).toBe(1);
+});
+
 test('задача дня: сегодня, пропущенный день, отметка в календаре', async ({ page }) => {
   await home(page, '?today=2026-12-29');
   await page.getByRole('button', { name: /^Задача дня/ }).tap();
