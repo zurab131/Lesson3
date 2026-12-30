@@ -23,7 +23,7 @@ export interface SavedGame {
   /** Советы, полученные за рекламу. */
   bonus: number;
   grants: readonly string[];
-  /** Разные ошибки, попытки за рекламу и отказ продолжать. До 0.9.6 их не было. */
+  /** Разные ошибки, попытки за рекламу и отказ продолжать. До 0.9.7 их не было. */
   mistakes: readonly Slip[];
   extra: number;
   over: boolean;

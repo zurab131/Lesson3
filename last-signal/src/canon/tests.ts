@@ -136,6 +136,26 @@ export function canonTests(game: CanonGame): void {
         await expect(page.locator('.result')).toHaveCount(0);
       });
 
+      test('долгая загрузка: видно, чего ждём, можно не ждать; без ответа партия возвращается сама', async ({ page }) => {
+        test.setTimeout(60_000);
+        await game.start(page);
+        await loseAll(page);
+        for (const patient of [false, true]) {
+          await button(page, t.tryForAd).tap();
+          await button(page, t.testSlow).tap();
+          await expect(title(page)).toHaveText(t.noHearts);
+          await button(page, t.tryForAd).tap();
+          await expect(title(page)).toHaveText(t.adLoading);
+          if (!patient) await button(page, t.dontWait).tap();
+          await expect(title(page)).toHaveText(t.noHearts, { timeout: 20_000 });
+          if (patient) await expect(page.locator('.sheet').last()).toContainText(t.noAd);
+          await left(page, 0);
+        }
+        await button(page, t.tryForAd).tap();
+        await button(page, t.testRewarded).tap();
+        await left(page, 1);
+      });
+
       test('двойное нажатие просит один ролик и даёт одну попытку', async ({ page }) => {
         await game.start(page);
         await loseAll(page);

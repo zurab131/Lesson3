@@ -151,8 +151,6 @@ export interface Strings {
   privacy: string;
   privacyText: readonly string[];
   privacyChange: string;
-  adLoading: string;
-  adCancel: string;
   /** Метка в итоге: на поле брали совет. */
   withHint: string;
   wrongMove: string;

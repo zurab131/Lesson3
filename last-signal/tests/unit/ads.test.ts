@@ -11,17 +11,18 @@ function scene() {
   const session = Session.start({ kind: 'level', index: 0 }, 'party', () => 0);
   session.resume();
   while (session.useHint());
-  const phone = { loaded: (_: boolean) => {}, ended: (_: End) => {}, reward: () => {}, removed: 0, hidden: false, now: 0, order: 0 };
+  const phone = { loaded: (_: boolean) => {}, ended: (_: End) => {}, reward: () => {}, consent: (_: boolean) => {}, removed: 0, hidden: false, order: 0 };
   const native = {
     load: vi.fn(() => new Promise<{ loaded: boolean }>((done) => (phone.loaded = (loaded) => done({ loaded })))),
     show: vi.fn(() => new Promise<{ event: End }>((done) => (phone.ended = (event) => done({ event })))),
     privacyOptions: vi.fn(async () => undefined),
-    addListener: async (_: 'reward', heard: () => void) => {
-      phone.reward = heard;
+    addListener: async (event: 'reward' | 'consent', heard: (data: { open?: boolean }) => void) => {
+      if (event === 'reward') phone.reward = () => heard({});
+      else phone.consent = (open) => heard({ open });
       return { remove: async () => void phone.removed++ };
     },
   } satisfies NativeAds;
-  const admob = new AdmobAds(native, () => phone.hidden, () => phone.now);
+  const admob = new AdmobAds(native, () => phone.hidden);
   const ads = new RewardedAds(admob);
   const ask = () => {
     const id = `ad${phone.order++}`;
@@ -44,7 +45,8 @@ describe('AdMob под общим слоем серии', () => {
     s.phone.ended('rewarded');
     expect(await answer).toBe('rewarded');
     s.phone.reward();
-    expect([s.session.hintsLeft, s.phone.removed]).toEqual([1, 1]);
+    await tick();
+    expect([s.session.hintsLeft, s.phone.removed]).toEqual([1, 2]);
   });
 
   it('награда не теряется, если само событие не дошло', async () => {
@@ -80,7 +82,6 @@ describe('AdMob под общим слоем серии', () => {
     vi.useFakeTimers();
     const s = scene();
     const answer = s.ask();
-    s.phone.now = LOAD_LIMIT_MS;
     vi.advanceTimersByTime(LOAD_LIMIT_MS);
     expect(await answer).toBe('unavailable');
     vi.useRealTimers();
@@ -92,7 +93,7 @@ describe('AdMob под общим слоем серии', () => {
   it('игрок не стал ждать или свернул игру: ролик не начинается; начатый отменой не прервать', async () => {
     const left = scene();
     const answer = left.ask();
-    left.admob.cancel();
+    left.ads.stopWaiting();
     left.phone.loaded(true);
     await tick();
     expect([await answer, left.native.show.mock.calls.length]).toEqual(['cancelled', 0]);
@@ -105,10 +106,25 @@ describe('AdMob под общим слоем серии', () => {
     const third = started.ask();
     started.phone.loaded(true);
     await tick();
-    started.admob.cancel();
+    started.ads.stopWaiting();
     expect(started.ads.state).toBe('showing');
     started.phone.ended('rewarded');
     expect(await third).toBe('rewarded');
+  });
+
+  it('пока открыт вопрос о согласии, время ожидания стоит', async () => {
+    vi.useFakeTimers();
+    const s = scene();
+    const answer = s.ask();
+    s.phone.consent(true);
+    vi.advanceTimersByTime(LOAD_LIMIT_MS * 10);
+    s.phone.consent(false);
+    s.phone.loaded(true);
+    await tick();
+    expect(s.native.show).toHaveBeenCalledTimes(1);
+    s.phone.ended('rewarded');
+    expect(await answer).toBe('rewarded');
+    vi.useRealTimers();
   });
 
   it('второе нажатие второй ролик не запускает; числу роликов предела нет', async () => {
@@ -128,7 +144,7 @@ describe('AdMob под общим слоем серии', () => {
 });
 
 it('пробное окно: награда только за досмотр; в магазинной сборке без AdMob его нет', async () => {
-  const results = ['rewarded', 'cancelled', 'unavailable', 'unavailable', 'failed'];
+  const results = ['rewarded', 'cancelled', 'unavailable', 'unavailable', 'failed', 'cancelled'];
   for (const [i, outcome] of TEST_OUTCOMES.entries()) {
     const given = vi.fn();
     const ads = new RewardedAds(chooseAds(true, testAds((_, answer: (o: TestOutcome) => void) => answer(outcome))));

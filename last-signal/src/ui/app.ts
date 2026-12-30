@@ -415,20 +415,23 @@ export class SignalApp {
 
   /** Ролик начинается только отсюда, то есть после нажатия игрока. Награда записана сразу по подтверждению. */
   private async watchAd(placement: 'extra_hint' | 'continue_game'): Promise<void> {
-    const { session, canon, text: t } = this;
-    const { admob } = this.platform;
+    const { session, canon } = this;
     if (!session || this.waitingAd) return;
     this.waitingAd = true;
     // Партия уже сохранена окном с предложением: если игру закроют, награды нет, но поле цело.
     const id = this.platform.createId();
     this.closeAllSheets();
-    if (admob) {
-      const cancel = () => admob.cancel();
-      this.openSheet(t.adLoading, [h('div', { class: 'menu' }, h('button', { class: 'button', onclick: cancel }, t.adCancel))], cancel);
-    }
-    const result = await this.ads.request(placement, () => {
+    const wait = this.ads.request(placement, () => {
       if (this.session === session && (placement === 'extra_hint' ? session.grantHint(id) : session.grantTry(id))) this.saveGame();
     });
+    if (this.ads.state === 'loading') {
+      const stop = () => this.ads.stopWaiting();
+      this.openSheet(canon.adLoading, [
+        h('p', { class: 'hint', role: 'status' }, canon.adLoadingText),
+        h('div', { class: 'menu' }, h('button', { class: 'button', onclick: stop }, canon.dontWait)),
+      ], stop);
+    }
+    const result = await wait;
     this.waitingAd = false;
     if (this.session !== session || this.screen !== 'game') return;
     this.closeAllSheets();
@@ -447,7 +450,7 @@ export class SignalApp {
   /** Окно для проверяющего вместо ролика, есть только в пробной сборке. Каждая кнопка — один из исходов настоящей рекламы. */
   private openTestAd(answer: (outcome: TestOutcome) => void): void {
     const { canon } = this;
-    const labels = { rewarded: canon.testRewarded, closed: canon.testClosed, noFill: canon.testNoFill, offline: canon.testOffline, failed: canon.testFailed };
+    const labels = { rewarded: canon.testRewarded, closed: canon.testClosed, noFill: canon.testNoFill, offline: canon.testOffline, failed: canon.testFailed, slow: canon.testSlow };
     const end = (outcome: TestOutcome) => () => {
       this.closeSheet();
       answer(outcome);

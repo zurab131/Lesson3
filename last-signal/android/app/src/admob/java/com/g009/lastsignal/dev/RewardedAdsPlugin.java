@@ -66,12 +66,30 @@ public class RewardedAdsPlugin extends Plugin {
         consent.requestConsentInfoUpdate(
             getActivity(),
             new ConsentRequestParameters.Builder().build(),
-            () -> UserMessagingPlatform.loadAndShowConsentFormIfRequired(
-                getActivity(),
-                error -> done.run(consent.canRequestAds())
-            ),
+            () -> {
+                if (consent.getConsentStatus() != ConsentInformation.ConsentStatus.REQUIRED) {
+                    done.run(consent.canRequestAds());
+                    return;
+                }
+                UserMessagingPlatform.loadConsentForm(
+                    getContext(),
+                    form -> {
+                        tellConsent(true);
+                        form.show(getActivity(), error -> {
+                            tellConsent(false);
+                            done.run(consent.canRequestAds());
+                        });
+                    },
+                    error -> done.run(consent.canRequestAds())
+                );
+            },
             error -> done.run(consent.canRequestAds())
         );
+    }
+
+    /** Пока игрок читает вопрос о согласии, время ожидания рекламы не идёт. */
+    private void tellConsent(boolean open) {
+        notifyListeners("consent", new JSObject().put("open", open));
     }
 
     private void prepareAds(Runnable next) {

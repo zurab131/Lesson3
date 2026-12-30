@@ -221,8 +221,6 @@ export const en: Strings = {
     'Your games, medals and settings are kept only on this phone. If you delete the game, they are gone.',
   ],
   privacyChange: 'Change ad consent',
-  adLoading: 'Loading the ad',
-  adCancel: 'Do not wait',
   withHint: 'with a hint',
   wrongMove: 'The line took a wrong turn: one heart less. Take the move back?',
   wrongAgain: 'You have tried this way already, no heart lost. Take the move back?',
