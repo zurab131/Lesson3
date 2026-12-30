@@ -31,7 +31,7 @@ function setBars(color: string, dark: boolean): void {
   const full = color.replace(/^#(.)(.)(.)$/, '#$1$1$2$2$3$3');
   // Порядок важен: setStyle сбрасывает фон окна.
   SystemBars.setStyle({ style: dark ? SystemBarsStyle.Dark : SystemBarsStyle.Light })
-    .then(() => Frame.setColor({ color: full }))
+    .then(() => Frame.setColor({ color: full, dark }))
     .catch(() => undefined);
 }
 

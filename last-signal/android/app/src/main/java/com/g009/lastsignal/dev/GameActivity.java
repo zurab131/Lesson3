@@ -60,9 +60,13 @@ public class GameActivity extends BridgeActivity {
 
     /** Capacitor возвращает полосам исходный цвет чуть позже, поэтому красим следом за ним. */
     private void repaint() {
-        getWindow().getDecorView().post(() -> {
+        View decor = getWindow().getDecorView();
+        Runnable paint = () -> {
             FramePlugin frame = frame();
             if (frame != null) frame.paint();
-        });
+        };
+        decor.post(paint);
+        // Android разносит новые настройки по окну не сразу, поэтому красим ещё раз, когда всё улеглось.
+        decor.postDelayed(paint, 400);
     }
 }

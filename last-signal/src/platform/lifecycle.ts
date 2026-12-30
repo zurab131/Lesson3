@@ -3,7 +3,7 @@ import { Capacitor, registerPlugin } from '@capacitor/core';
 
 /** Своя часть для Android: `FramePlugin.java`. */
 export const Frame = registerPlugin<{
-  setColor(options: { color: string }): Promise<void>;
+  setColor(options: { color: string; dark: boolean }): Promise<void>;
   ready(): Promise<void>;
 }>('Frame');
 
